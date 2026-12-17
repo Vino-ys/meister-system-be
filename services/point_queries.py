@@ -1,0 +1,121 @@
+"""학급 격리된 내역/임계 패널. 목록 SQL에서 삭제 계정과 타 학급을 제외합니다."""
+
+from asyncmy.cursors import DictCursor
+
+from core.authorization import authorize_student_access
+from core.exceptions import AppException, ErrorCode
+from schemas.points import PointPage, ThresholdStudent
+from services.partc_scope import academic_year, class_scope
+from services.points import point_view
+from services.volunteer_audit import audit_plan
+from services.volunteer_db import plan_transaction
+
+
+async def list_points(conn, actor, paging, *, student_id=None, year=None, kind=None, request=None):
+    async with plan_transaction(conn):
+        ay = await academic_year(conn, year)
+        scope = {"grade": None, "class_no": None}
+        if actor.role == "student":
+            if student_id is not None and student_id != actor.student_id:
+                raise AppException(ErrorCode.FORBIDDEN)
+            student_id = actor.student_id
+        else:
+            scope = await class_scope(conn, actor, ay["year_id"], request=request)
+        if student_id is not None:
+            await authorize_student_access(
+                actor.model_copy(update={"year_id": None}), student_id, conn, year_id=ay["year_id"], request=request
+            )
+        sign = None if kind is None else ("+" if kind == "MERIT" else "-")
+        params = (
+            ay["year_id"],
+            student_id,
+            student_id,
+            sign,
+            sign,
+            scope["grade"],
+            scope["grade"],
+            scope["class_no"],
+            scope["class_no"],
+        )
+        async with conn.cursor(cursor=DictCursor) as cur:
+            await cur.execute(
+                """SELECT COUNT(*) AS total FROM merits m JOIN students s ON s.student_id=m.student_id
+                JOIN users u ON u.uuid=s.uuid JOIN student_academic_records sar
+                ON sar.student_id=s.student_id AND sar.year_id=m.year_id
+                WHERE m.year_id=%s AND COALESCE(m.is_deleted,FALSE)=FALSE
+                AND COALESCE(s.is_deleted,FALSE)=FALSE AND u.is_deleted=FALSE
+                AND (%s IS NULL OR m.student_id=%s) AND (%s IS NULL OR m.type=%s)
+                AND (%s IS NULL OR sar.grade=%s) AND (%s IS NULL OR sar.`class`=%s)""",
+                params,
+            )
+            total = int((await cur.fetchone())["total"])
+            await cur.execute(
+                """SELECT m.merits_point_id,m.student_id,m.type,m.points,m.occurred_at,m.reason,
+                r.title AS rule_name,t.name AS assigned_by_name FROM merits m
+                JOIN students s ON s.student_id=m.student_id JOIN users u ON u.uuid=s.uuid
+                JOIN student_academic_records sar ON sar.student_id=s.student_id AND sar.year_id=m.year_id
+                LEFT JOIN merit_rules r ON r.rule_id=m.rule_id LEFT JOIN teachers t ON t.teachers_id=m.teachers_id
+                WHERE m.year_id=%s AND COALESCE(m.is_deleted,FALSE)=FALSE
+                AND COALESCE(s.is_deleted,FALSE)=FALSE AND u.is_deleted=FALSE
+                AND (%s IS NULL OR m.student_id=%s) AND (%s IS NULL OR m.type=%s)
+                AND (%s IS NULL OR sar.grade=%s) AND (%s IS NULL OR sar.`class`=%s)
+                ORDER BY m.occurred_at DESC,m.merits_point_id DESC LIMIT %s OFFSET %s""",
+                (*params, paging.size, paging.offset),
+            )
+            rows = await cur.fetchall()
+        await audit_plan(
+            conn, actor, "POINT_LIST", None, request=request, target_type="MERIT", details={"count": len(rows)}
+        )
+        return PointPage(
+            total=total, items=[point_view(r, name=r["rule_name"], teacher=r["assigned_by_name"]) for r in rows]
+        )
+
+
+async def threshold_panel(conn, actor, paging, *, level, grade=None, class_no=None, year=None, request=None):
+    if level not in {10, 20}:
+        raise AppException(ErrorCode.VALIDATION_ERROR)
+    if actor.role != "teacher":
+        raise AppException(ErrorCode.FORBIDDEN)
+    async with plan_transaction(conn):
+        ay = await academic_year(conn, year)
+        scope = await class_scope(conn, actor, ay["year_id"], grade=grade, class_no=class_no, request=request)
+        async with conn.cursor(cursor=DictCursor) as cur:
+            await cur.execute(
+                """SELECT s.student_id,s.name,sar.grade,sar.`class` AS class_no,
+                (sar.grade*1000+sar.`class`*100+sar.number) AS student_number,
+                GREATEST(0,SUM(CASE WHEN m.type='-' THEN ABS(COALESCE(m.points,0))
+                  ELSE -ABS(COALESCE(m.points,0)) END)) AS net_demerit,
+                MAX(CASE WHEN m.type='-' THEN m.occurred_at ELSE NULL END) AS last_demerit_date,
+                EXISTS(SELECT 1 FROM notifications n WHERE n.recipient_uuid=%s
+                  AND n.target_type='MERIT_THRESHOLD' AND n.target_id=CONCAT(s.student_id,':',%s,':',
+                    (SELECT threshold_id FROM merit_alert_thresholds WHERE year_id=%s AND threshold_points=%s))) AS homeroom_notified
+                FROM merits m JOIN students s ON s.student_id=m.student_id JOIN users u ON u.uuid=s.uuid
+                JOIN student_academic_records sar ON sar.student_id=s.student_id AND sar.year_id=m.year_id
+                WHERE m.year_id=%s AND COALESCE(m.is_deleted,FALSE)=FALSE AND m.is_reflected=TRUE
+                  AND COALESCE(s.is_deleted,FALSE)=FALSE AND u.is_deleted=FALSE AND sar.grade=%s AND sar.`class`=%s
+                GROUP BY s.student_id,s.name,sar.grade,sar.`class`,sar.number
+                HAVING net_demerit>=%s ORDER BY net_demerit DESC,s.student_id LIMIT %s OFFSET %s""",
+                (
+                    actor.uuid,
+                    ay["year_id"],
+                    ay["year_id"],
+                    level,
+                    ay["year_id"],
+                    scope["grade"],
+                    scope["class_no"],
+                    level,
+                    paging.size,
+                    paging.offset,
+                ),
+            )
+            rows = await cur.fetchall()
+        await audit_plan(
+            conn,
+            actor,
+            "POINT_THRESHOLD_READ",
+            None,
+            request=request,
+            target_type="MERIT",
+            details={"level": level, "count": len(rows)},
+        )
+        return [ThresholdStudent(**r, threshold_level=level) for r in rows]

@@ -731,8 +731,9 @@ def calculate_student_certification(
 
     area_merit_points: dict[str, Decimal] = {}
     total_merit_score = _ZERO
-    active_merits = _ZERO
-    active_demerits = _ZERO
+    merit_totals = calculate_merit_totals(merits)
+    active_merits = merit_totals["merits"]
+    active_demerits = merit_totals["demerits"]
     for m in merits:
         if m.get("is_deleted") or not m.get("is_reflected", True):
             continue
@@ -743,16 +744,14 @@ def calculate_student_certification(
         # DATA-01: 대소문자 정규화("demerit" 포함)로 벌점 오가산 방지
         if m_type_norm in ("-", "벌점", "DEMERIT"):
             signed_pts = -pts
-            active_demerits += pts
         else:
             signed_pts = pts
-            active_merits += pts
 
         total_merit_score += signed_pts
         if rel_area:
             area_merit_points[rel_area] = area_merit_points.get(rel_area, _ZERO) + signed_pts
 
-    net_demerits = max(_ZERO, active_demerits - active_merits)
+    net_demerits = merit_totals["net"]
 
     pass_grades = _extract_pass_grades(policy)
     min_total_score = (
@@ -967,6 +966,20 @@ def _normalize_cumulative_thresholds(
             normalized[aid] = row
             grade_rank[aid] = rank
     return normalized
+
+
+def calculate_merit_totals(merits: list[dict[str, Any]]) -> dict[str, Decimal]:
+    """알림/인증이 공유하는 반영 상벌점 원액. 표시 반올림 이전 Decimal SSOT."""
+    plus, minus = _ZERO, _ZERO
+    for row in merits:
+        if row.get("is_deleted") or not row.get("is_reflected", True):
+            continue
+        value = abs(to_decimal(row.get("points")))
+        if str(row.get("type") or "-").strip().upper() in ("-", "벌점", "DEMERIT"):
+            minus += value
+        else:
+            plus += value
+    return {"merits": plus, "demerits": minus, "net": max(_ZERO, minus-plus)}
 
 
 def calculate_cumulative_certification(
