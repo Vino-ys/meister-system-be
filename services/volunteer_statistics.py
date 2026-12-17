@@ -10,7 +10,7 @@ from core.exceptions import AppException, ErrorCode
 from schemas.common import KST
 from schemas.volunteer_statistics import SemesterHours, SummaryPage, SummaryRow, VolunteerStats
 from services.calculator import calculate_cumulative_certification
-from services.partc_scope import academic_year, class_scope
+from services.partc_scope import academic_year, audit_scope_denials, class_scope
 from services.volunteer_audit import audit_plan
 from services.volunteer_db import plan_transaction
 
@@ -26,6 +26,7 @@ def completion(hours):
     return result["volunteerRequirementMet"]
 
 
+@audit_scope_denials
 async def student_stats(conn, actor, sid, *, year=None, request=None, authorizer=None, semester=None):
     async with plan_transaction(conn):
         ay = await academic_year(conn, year)
@@ -102,6 +103,7 @@ async def student_stats(conn, actor, sid, *, year=None, request=None, authorizer
         )
 
 
+@audit_scope_denials
 async def summary(conn, actor, paging, *, year=None, grade=None, class_no=None, unmet_only=False, request=None):
     async with plan_transaction(conn):
         ay = await academic_year(conn, year)

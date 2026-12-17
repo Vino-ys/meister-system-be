@@ -6,12 +6,13 @@ from core.authorization import authorize_student_access
 from core.exceptions import AppException, ErrorCode
 from schemas.points import PointPage, ThresholdStudent
 from services.calculator import calculate_merit_totals
-from services.partc_scope import academic_year, class_scope
+from services.partc_scope import academic_year, audit_scope_denials, class_scope
 from services.points import point_view
 from services.volunteer_audit import audit_plan
 from services.volunteer_db import plan_transaction
 
 
+@audit_scope_denials
 async def list_points(conn, actor, paging, *, student_id=None, year=None, kind=None, request=None):
     async with plan_transaction(conn):
         ay = await academic_year(conn, year)
@@ -72,6 +73,7 @@ async def list_points(conn, actor, paging, *, student_id=None, year=None, kind=N
         )
 
 
+@audit_scope_denials
 async def threshold_panel(conn, actor, paging, *, level, grade=None, class_no=None, year=None, request=None):
     if level not in {10, 20}:
         raise AppException(ErrorCode.VALIDATION_ERROR)
@@ -84,9 +86,9 @@ async def threshold_panel(conn, actor, paging, *, level, grade=None, class_no=No
             await cur.execute(
                 """SELECT s.student_id,s.name,sar.grade,sar.`class` AS class_no,
                 (sar.grade*1000+sar.`class`*100+sar.number) AS student_number,
-                SUM(CASE WHEN m.type='-' THEN ABS(COALESCE(m.points,0)) ELSE 0 END) AS demerit_points,
-                SUM(CASE WHEN m.type='+' THEN ABS(COALESCE(m.points,0)) ELSE 0 END) AS merit_points,
-                MAX(CASE WHEN m.type='-' THEN m.occurred_at ELSE NULL END) AS last_demerit_date,
+                SUM(CASE WHEN COALESCE(m.type,'-')='-' THEN ABS(COALESCE(m.points,0)) ELSE 0 END) AS demerit_points,
+                SUM(CASE WHEN COALESCE(m.type,'-')<>'-' THEN ABS(COALESCE(m.points,0)) ELSE 0 END) AS merit_points,
+                MAX(CASE WHEN COALESCE(m.type,'-')='-' THEN m.occurred_at ELSE NULL END) AS last_demerit_date,
                 EXISTS(SELECT 1 FROM notifications n WHERE n.recipient_uuid=%s
                   AND n.target_type='MERIT_THRESHOLD' AND n.target_id=CONCAT(s.student_id,':',%s,':',
                     (SELECT threshold_id FROM merit_alert_thresholds WHERE year_id=%s AND threshold_points=%s))) AS homeroom_notified

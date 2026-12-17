@@ -226,9 +226,17 @@ async def test_criteria_stats_and_scope_http(env):
     assert (await c.get(base + f"/stats/students/{a[1].student_id}", headers=h(2))).status_code == 403
     assert (await c.get(base + "/stats/summary", headers=h(3))).status_code == 403
     assert (await c.get(base + "/stats/summary?class_no=2", headers=h(2))).status_code == 403
+    async with database() as conn, conn.cursor() as cur:
+        await cur.execute(
+            "SELECT COUNT(*) FROM system_audit_logs WHERE actor_uuid=%s AND action_type='CLASS_SCOPE_VIOLATION'",
+            (a[2].uuid,),
+        )
+        assert (await cur.fetchone())[0] >= 2
     r = await c.get(base + "/stats/summary?unmet_only=true", headers=h(2))
     assert r.status_code == 200, r.text
     assert [i["student_id"] for i in r.json()["data"]["items"]] == [a[0].student_id]
+    r = await c.get(base + "/stats/summary?page=2&size=1", headers=h(2))
+    assert r.status_code == 200 and r.json()["data"]["total"] == 1 and not r.json()["data"]["items"], r.text
     r = await c.get(base + f"/stats/students/{a[0].student_id}", headers=h(2))
     assert r.status_code == 200, r.text
 
@@ -316,6 +324,15 @@ async def test_point_threshold_concurrency_dedup_and_audit_rollback(env):
             conn, a[2], payload.model_copy(update={"student_id": a[1].student_id, "rule_code": rule2["code"]})
         )
         assert not result.threshold_alert_triggered
+    async with database() as conn, conn.cursor() as cur:
+        await cur.execute(
+            "INSERT INTO merits(student_id,year_id,type,points,reason,occurred_at) VALUES(%s,%s,NULL,0.01,'legacy','2035-03-05')",
+            (a[0].student_id, a[0].year_id),
+        )
+    panel = await c.get("/api/v2/points/notifications/threshold?level=10", headers=h(2))
+    assert panel.status_code == 200 and Decimal(str(panel.json()["data"][0]["net_demerit"])) == Decimal("10.01"), (
+        panel.text
+    )
 
 
 async def test_excel_preview_owner_once_duplicate_and_skip_errors(env):
