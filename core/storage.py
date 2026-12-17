@@ -422,7 +422,9 @@ async def save_upload_file(
                 raise AppException(ErrorCode.INVALID_FILE_TYPE)
 
         if ext == ".xlsx":
-            await asyncio.to_thread(validate_xlsx_workbook_limits, tmp_path)
+            # openpyxl은 경로의 .tmp 확장자를 거부합니다. 같은 임시 파일을 스트림으로 검증합니다.
+            with tmp_path.open("rb") as workbook_stream:
+                await asyncio.to_thread(validate_xlsx_workbook_limits, workbook_stream)
         elif ext in (".zip", ".docx", ".pptx", ".hwpx"):
             await asyncio.to_thread(validate_zip_bomb, tmp_path)
 
