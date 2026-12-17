@@ -19,7 +19,10 @@ from core.exceptions import AppException, ErrorCode
 from core.middleware import RequestIdLogFilter, register_exception_handlers, register_middlewares
 from routers import auth_router, system_router, uploads_router
 from routers.notifications import notifications_router
+from routers.points import points_router
 from routers.volunteer_awards import volunteer_awards_router
+from routers.volunteer_imports import volunteer_imports_router
+from routers.volunteer_statistics import volunteer_statistics_router
 from schemas.common import SrFormat, now_kst_iso
 
 # isort: split
@@ -119,5 +122,8 @@ app.include_router(routers.volunteer_plans_router, prefix="/api/v2")
 app.include_router(routers.volunteer_records_router, prefix="/api/v2")
 
 app.include_router(volunteer_awards_router, prefix="/api/v2")
+app.include_router(volunteer_statistics_router, prefix="/api/v2")
+app.include_router(volunteer_imports_router, prefix="/api/v2")
+app.include_router(points_router, prefix="/api/v2")
 
 app.include_router(notifications_router, prefix="/api/v2")

@@ -1,0 +1,163 @@
+"""외부 인프라 없이 악성 Excel·Strict 계약·계산 경계를 재현합니다."""
+
+from datetime import date
+from decimal import Decimal
+
+import openpyxl
+import pytest
+from pydantic import ValidationError
+
+from core.exceptions import AppException, ErrorCode
+from schemas.points import PointCreate, PointUpdate, RuleCreate, RuleUpdate
+from schemas.volunteer_imports import ImportConfirm
+from schemas.volunteer_statistics import CriteriaUpdate
+from services.calculator import calculate_merit_totals
+from services.volunteer_excel_parser import HEADERS, parse_excel
+
+pytestmark = pytest.mark.security
+
+
+def make_book(path, *, formula=None, hyperlink=False, extra_sheet=False, headers=HEADERS):
+    w = openpyxl.Workbook()
+    s = w.active
+    s.append(headers)
+    s.append(["uid", "CERT", "title", "org", date(2035, 3, 5), 1, False, False, None])
+    if formula:
+        s["C2"] = formula
+    if hyperlink:
+        s["C2"].hyperlink = "https://example.invalid"
+    if extra_sheet:
+        w.create_sheet("hidden").sheet_state = "hidden"
+    w.save(path)
+    w.close()
+
+
+@pytest.mark.parametrize(
+    "change", [{"formula": "=1+1"}, {"hyperlink": True}, {"extra_sheet": True}, {"headers": ("name", "hours")}]
+)
+def test_parser_rejects_formula_links_sheets_and_guessed_matching(tmp_path, change):
+    p = tmp_path / "book.xlsx"
+    make_book(p, **change)
+    with pytest.raises(AppException):
+        parse_excel(p)
+
+
+def test_parser_sanitizes_text_and_masks_invalid_rows(tmp_path):
+    p = tmp_path / "book.xlsx"
+    make_book(p, formula="@cmd")
+    total, valid, errors = parse_excel(p)
+    assert total == 1 and not errors and valid[0][1].title == "'@cmd"
+    w = openpyxl.load_workbook(p)
+    w.active["F2"] = 9
+    w.save(p)
+    w.close()
+    total, valid, errors = parse_excel(p)
+    assert not valid and errors == [{"row": 2, "reason": "INVALID_ROW"}]
+
+
+@pytest.mark.parametrize(
+    "model,payload",
+    [
+        (
+            PointCreate,
+            {"student_id": 1, "rule_code": "DM-1", "reason": "test", "occurred_at": "2035-03-05", "points": -99},
+        ),
+        (
+            PointCreate,
+            {"student_id": 1, "rule_code": "DM-1", "reason": "test", "occurred_at": "2035-03-05", "teachers_id": 5},
+        ),
+        (PointUpdate, {"is_deleted": True}),
+        (PointUpdate, {"points": None}),
+        (PointUpdate, {}),
+        (RuleUpdate, {"type": None}),
+        (RuleCreate, {"code": "DM-1", "name": "test", "type": "DEMERIT", "points": "NaN"}),
+        (CriteriaUpdate, {"year": 2035, "total_target_hours": 84}),
+        (CriteriaUpdate, {"year": 2035, "weekday_max_hours": 3}),
+        (CriteriaUpdate, {"year": 2035, "holiday_max_hours": 9}),
+        (CriteriaUpdate, {"year": 2035, "semester_assistant_max_hours": 21}),
+        (ImportConfirm, {"preview_token": "../other-owner"}),
+    ],
+)
+def test_strict_contract_blocks_mass_assignment_null_nan_and_weakened_limits(model, payload):
+    with pytest.raises(ValidationError):
+        model.model_validate(payload)
+
+
+def test_net_demerit_decimal_ssot_no_premature_rounding():
+    rows = [
+        {"type": "-", "points": Decimal("9.99")},
+        {"type": "+", "points": Decimal("0.01")},
+        {"type": "-", "points": 100, "is_deleted": True},
+        {"type": "-", "points": 100, "is_reflected": False},
+    ]
+    assert calculate_merit_totals(rows)["net"] == Decimal("9.98")
+
+
+def test_all_remaining_routes_are_registered_and_protected():
+    from main import app
+
+    paths = app.openapi()["paths"]
+    expected = {
+        "/api/v2/volunteer/stats/me": {"get"},
+        "/api/v2/volunteer/stats/students/{student_id}": {"get"},
+        "/api/v2/volunteer/stats/summary": {"get"},
+        "/api/v2/volunteer/criteria": {"get", "put"},
+        "/api/v2/volunteer/records/upload-excel": {"post"},
+        "/api/v2/volunteer/records/upload-excel/confirm": {"post"},
+        "/api/v2/merit/rules": {"get", "post"},
+        "/api/v2/merit/rules/{rule_id}": {"put", "delete"},
+        "/api/v2/points": {"post", "get"},
+        "/api/v2/points/{point_id}": {"patch", "delete"},
+        "/api/v2/points/notifications/threshold": {"get"},
+    }
+    assert sum(map(len, expected.values())) == 16
+    for path, methods in expected.items():
+        for method in methods:
+            assert paths[path][method]["security"]
+    assert ErrorCode.INVALID_POINT_SIGN.value == "INVALID_POINT_SIGN"
+
+
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("get", "/api/v2/volunteer/stats/me"),
+        ("get", "/api/v2/volunteer/stats/students/101"),
+        ("get", "/api/v2/volunteer/stats/summary"),
+        ("get", "/api/v2/volunteer/criteria"),
+        ("put", "/api/v2/volunteer/criteria"),
+        ("post", "/api/v2/volunteer/records/upload-excel"),
+        ("post", "/api/v2/volunteer/records/upload-excel/confirm"),
+        ("get", "/api/v2/merit/rules"),
+        ("post", "/api/v2/merit/rules"),
+        ("put", "/api/v2/merit/rules/1"),
+        ("delete", "/api/v2/merit/rules/1"),
+        ("post", "/api/v2/points"),
+        ("get", "/api/v2/points"),
+        ("patch", "/api/v2/points/1"),
+        ("delete", "/api/v2/points/1"),
+        ("get", "/api/v2/points/notifications/threshold"),
+    ],
+)
+async def test_every_new_route_rejects_unauthenticated_before_db_or_body(method, path):
+    import httpx
+
+    from core.database import get_redis
+    from core.exceptions import AppException
+    from main import app
+    from services.volunteer_db import get_plan_database
+
+    calls = []
+
+    def forbidden():
+        calls.append(True)
+        raise AppException(ErrorCode.SERVICE_UNAVAILABLE)
+
+    old = dict(app.dependency_overrides)
+    app.dependency_overrides.update({get_redis: forbidden, get_plan_database: forbidden})
+    try:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
+            r = await c.request(method, path, content=b"broken multipart or JSON")
+        assert r.status_code == 401 and not calls
+    finally:
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(old)

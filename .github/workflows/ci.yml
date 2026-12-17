@@ -70,6 +70,14 @@ jobs:
             --include 'routers/notifications.py' \
             --include 'services/notifications.py' \
             --include 'schemas/notifications.py' \
+            --include 'routers/points.py' \
+            --include 'services/point*.py' \
+            --include 'services/merit_rules.py' \
+            --include 'services/partc_scope.py' \
+            --include 'services/calculator.py' \
+            --include 'schemas/points.py' \
+            --include 'schemas/partc_common.py' \
+            --include 'core/storage.py' \
             --error --strict --metrics=off --disable-version-check \
             --json --output part-c-semgrep.json .
       - name: Attach Part C SAST results

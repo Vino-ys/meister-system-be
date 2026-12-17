@@ -20,10 +20,12 @@ async def test_core_xlsx_tmp_suffix_accepts_normal_and_rejects_malformed(tmp_pat
     workbook.active.append(["safe"])
     workbook.save(p)
     workbook.close()
-    file = UploadFile(io.BytesIO(p.read_bytes()), filename="official.xlsx")
+    file = UploadFile(io.BytesIO(p.read_bytes()), filename="../../official.xlsx")
     try:
         saved = await save_upload_file(file, category="volunteer_records")
         assert saved["file_path"].endswith(".xlsx")
+        assert ".." not in saved["relative_path"]
+        assert not (tmp_path / "official.xlsx").exists()
     finally:
         await file.close()
     bad = UploadFile(io.BytesIO(b"PK\x03\x04" + b"x" * 100), filename="bad.xlsx")

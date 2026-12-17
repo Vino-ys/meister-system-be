@@ -5,6 +5,7 @@ from asyncmy.cursors import DictCursor
 from core.authorization import authorize_student_access
 from core.exceptions import AppException, ErrorCode
 from schemas.points import PointPage, ThresholdStudent
+from services.calculator import calculate_merit_totals
 from services.partc_scope import academic_year, class_scope
 from services.points import point_view
 from services.volunteer_audit import audit_plan
@@ -83,8 +84,8 @@ async def threshold_panel(conn, actor, paging, *, level, grade=None, class_no=No
             await cur.execute(
                 """SELECT s.student_id,s.name,sar.grade,sar.`class` AS class_no,
                 (sar.grade*1000+sar.`class`*100+sar.number) AS student_number,
-                GREATEST(0,SUM(CASE WHEN m.type='-' THEN ABS(COALESCE(m.points,0))
-                  ELSE -ABS(COALESCE(m.points,0)) END)) AS net_demerit,
+                SUM(CASE WHEN m.type='-' THEN ABS(COALESCE(m.points,0)) ELSE 0 END) AS demerit_points,
+                SUM(CASE WHEN m.type='+' THEN ABS(COALESCE(m.points,0)) ELSE 0 END) AS merit_points,
                 MAX(CASE WHEN m.type='-' THEN m.occurred_at ELSE NULL END) AS last_demerit_date,
                 EXISTS(SELECT 1 FROM notifications n WHERE n.recipient_uuid=%s
                   AND n.target_type='MERIT_THRESHOLD' AND n.target_id=CONCAT(s.student_id,':',%s,':',
@@ -94,7 +95,8 @@ async def threshold_panel(conn, actor, paging, *, level, grade=None, class_no=No
                 WHERE m.year_id=%s AND COALESCE(m.is_deleted,FALSE)=FALSE AND m.is_reflected=TRUE
                   AND COALESCE(s.is_deleted,FALSE)=FALSE AND u.is_deleted=FALSE AND sar.grade=%s AND sar.`class`=%s
                 GROUP BY s.student_id,s.name,sar.grade,sar.`class`,sar.number
-                HAVING net_demerit>=%s ORDER BY net_demerit DESC,s.student_id LIMIT %s OFFSET %s""",
+                HAVING demerit_points-merit_points>=%s
+                ORDER BY demerit_points-merit_points DESC,s.student_id LIMIT %s OFFSET %s""",
                 (
                     actor.uuid,
                     ay["year_id"],
@@ -118,4 +120,13 @@ async def threshold_panel(conn, actor, paging, *, level, grade=None, class_no=No
             target_type="MERIT",
             details={"level": level, "count": len(rows)},
         )
-        return [ThresholdStudent(**r, threshold_level=level) for r in rows]
+        result = []
+        for row in rows:
+            net = calculate_merit_totals(
+                [
+                    {"type": "-", "points": row.pop("demerit_points")},
+                    {"type": "+", "points": row.pop("merit_points")},
+                ]
+            )["net"]
+            result.append(ThresholdStudent(**row, net_demerit=net, threshold_level=level))
+        return result
