@@ -2947,6 +2947,806 @@ components:
           - $ref: '#/components/schemas/ErrorDetail'
       type: object
       title: SrFormat[RecordView]
+    PartCBatchGrantView:
+      properties:
+        total_count:
+          type: integer
+          title: Total Count
+        success_count:
+          type: integer
+          title: Success Count
+        failure_count:
+          type: integer
+          title: Failure Count
+          default: 0
+        records:
+          items:
+            $ref: '#/components/schemas/PartCRecordView'
+          type: array
+          title: Records
+      additionalProperties: false
+      type: object
+      required:
+      - total_count
+      - success_count
+      - records
+      title: BatchGrantView
+    PartCNotificationPage:
+      properties:
+        total:
+          type: integer
+          title: Total
+        items:
+          items:
+            $ref: '#/components/schemas/PartCNotificationView'
+          type: array
+          title: Items
+      additionalProperties: false
+      type: object
+      required:
+      - total
+      - items
+      title: NotificationPage
+    PartCNotificationView:
+      properties:
+        notification_id:
+          type: integer
+          title: Notification Id
+        category:
+          type: string
+          enum:
+          - DEMERIT_ALERT
+          - SUBMISSION_REVIEW
+          - APPEAL
+          - VOLUNTEER
+          - PROMOTION
+          - SYSTEM
+          title: Category
+        title:
+          type: string
+          title: Title
+        message:
+          type: string
+          title: Message
+        target_type:
+          title: Target Type
+          nullable: true
+          type: string
+        target_id:
+          title: Target Id
+          nullable: true
+          type: string
+        is_read:
+          type: boolean
+          title: Is Read
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        read_at:
+          title: Read At
+          nullable: true
+          type: string
+          format: date-time
+      additionalProperties: false
+      type: object
+      required:
+      - notification_id
+      - category
+      - title
+      - message
+      - target_type
+      - target_id
+      - is_read
+      - created_at
+      - read_at
+      title: NotificationView
+    PartCNotificationsRead:
+      properties:
+        updated_count:
+          type: integer
+          title: Updated Count
+      additionalProperties: false
+      type: object
+      required:
+      - updated_count
+      title: NotificationsRead
+    PartCPenaltyCreate:
+      properties:
+        student_id:
+          type: integer
+          maximum: 2147483647.0
+          minimum: 1.0
+          title: Student Id
+        volunteer_hours:
+          anyOf:
+          - type: number
+            multipleOf: 0.5
+            maximum: 999.5
+            exclusiveMinimum: true
+            minimum: 0.0
+          - type: string
+          title: Volunteer Hours
+        activity_date:
+          type: string
+          format: date
+          title: Activity Date
+        reason:
+          type: string
+          maxLength: 10000
+          minLength: 1
+          title: Reason
+      additionalProperties: false
+      type: object
+      required:
+      - student_id
+      - volunteer_hours
+      - activity_date
+      - reason
+      title: PenaltyCreate
+    PartCRecordBatchGrant:
+      properties:
+        verified_is_holiday:
+          type: boolean
+          title: Verified Is Holiday
+          default: false
+        verified_has_no_classes:
+          type: boolean
+          title: Verified Has No Classes
+          default: false
+        verified_special_reason:
+          title: Verified Special Reason
+          nullable: true
+          type: string
+          maxLength: 255
+          minLength: 1
+        title:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: Title
+        location_type:
+          type: string
+          title: Location Type
+          default: INSCHOOL
+          enum:
+          - INSCHOOL
+        category:
+          type: string
+          enum:
+          - GENERAL
+          - ASSISTANT
+          title: Category
+        assistant_type:
+          title: Assistant Type
+          nullable: true
+          type: string
+          enum:
+          - MEAL
+          - BROADCAST
+          - LIBRARY
+          - ENV
+        organization:
+          type: string
+          maxLength: 150
+          minLength: 1
+          title: Organization
+        activity_date:
+          type: string
+          format: date
+          title: Activity Date
+        approved_hours:
+          anyOf:
+          - type: number
+            multipleOf: 0.5
+            maximum: 999.5
+            exclusiveMinimum: true
+            minimum: 0.0
+          - type: string
+          title: Approved Hours
+        activity_content:
+          type: string
+          maxLength: 10000
+          minLength: 1
+          title: Activity Content
+        student_ids:
+          items:
+            type: integer
+            maximum: 2147483647.0
+            minimum: 1.0
+          type: array
+          maxItems: 100
+          minItems: 1
+          title: Student Ids
+      additionalProperties: false
+      type: object
+      required:
+      - title
+      - category
+      - organization
+      - activity_date
+      - approved_hours
+      - activity_content
+      - student_ids
+      title: RecordBatchGrant
+    PartCRecordGrant:
+      properties:
+        verified_is_holiday:
+          type: boolean
+          title: Verified Is Holiday
+          default: false
+        verified_has_no_classes:
+          type: boolean
+          title: Verified Has No Classes
+          default: false
+        verified_special_reason:
+          title: Verified Special Reason
+          nullable: true
+          type: string
+          maxLength: 255
+          minLength: 1
+        title:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: Title
+        location_type:
+          type: string
+          title: Location Type
+          default: INSCHOOL
+          enum:
+          - INSCHOOL
+        category:
+          type: string
+          enum:
+          - GENERAL
+          - ASSISTANT
+          title: Category
+        assistant_type:
+          title: Assistant Type
+          nullable: true
+          type: string
+          enum:
+          - MEAL
+          - BROADCAST
+          - LIBRARY
+          - ENV
+        organization:
+          type: string
+          maxLength: 150
+          minLength: 1
+          title: Organization
+        activity_date:
+          type: string
+          format: date
+          title: Activity Date
+        approved_hours:
+          anyOf:
+          - type: number
+            multipleOf: 0.5
+            maximum: 999.5
+            exclusiveMinimum: true
+            minimum: 0.0
+          - type: string
+          title: Approved Hours
+        activity_content:
+          type: string
+          maxLength: 10000
+          minLength: 1
+          title: Activity Content
+        student_id:
+          type: integer
+          maximum: 2147483647.0
+          minimum: 1.0
+          title: Student Id
+      additionalProperties: false
+      type: object
+      required:
+      - title
+      - category
+      - organization
+      - activity_date
+      - approved_hours
+      - activity_content
+      - student_id
+      title: RecordGrant
+    PartCRecordReview:
+      properties:
+        verified_is_holiday:
+          type: boolean
+          title: Verified Is Holiday
+          default: false
+        verified_has_no_classes:
+          type: boolean
+          title: Verified Has No Classes
+          default: false
+        verified_special_reason:
+          title: Verified Special Reason
+          nullable: true
+          type: string
+          maxLength: 255
+          minLength: 1
+        status:
+          type: string
+          enum:
+          - APPROVED
+          - REJECTED
+          title: Status
+        version:
+          type: integer
+          maximum: 2147483647.0
+          minimum: 1.0
+          title: Version
+        approved_hours:
+          title: Approved Hours
+          nullable: true
+          anyOf:
+          - type: number
+            multipleOf: 0.5
+            maximum: 999.5
+            exclusiveMinimum: true
+            minimum: 0.0
+          - type: string
+        review_comment:
+          title: Review Comment
+          nullable: true
+          type: string
+          maxLength: 10000
+          minLength: 1
+      additionalProperties: false
+      type: object
+      required:
+      - status
+      - version
+      title: RecordReview
+    PartCRecordReviewView:
+      properties:
+        volunteer_id:
+          type: integer
+          title: Volunteer Id
+        student_id:
+          type: integer
+          title: Student Id
+        year_id:
+          type: integer
+          title: Year Id
+        semester:
+          title: Semester
+          nullable: true
+          type: integer
+        plan_id:
+          title: Plan Id
+          nullable: true
+          type: integer
+        title:
+          type: string
+          title: Title
+        location_type:
+          type: string
+          enum:
+          - INSCHOOL
+          - OUTSCHOOL
+          title: Location Type
+        category:
+          type: string
+          enum:
+          - GENERAL
+          - ASSISTANT
+          title: Category
+        assistant_type:
+          title: Assistant Type
+          nullable: true
+          type: string
+        organization:
+          type: string
+          title: Organization
+        activity_date:
+          type: string
+          format: date
+          title: Activity Date
+        applied_hours:
+          title: Applied Hours
+          nullable: true
+          type: number
+        approved_hours:
+          title: Approved Hours
+          nullable: true
+          type: number
+        is_holiday:
+          type: boolean
+          title: Is Holiday
+        has_no_classes:
+          type: boolean
+          title: Has No Classes
+        special_reason:
+          title: Special Reason
+          nullable: true
+          type: string
+        activity_content:
+          title: Activity Content
+          nullable: true
+          type: string
+        source:
+          type: string
+          enum:
+          - STUDENT
+          - TEACHER
+          - EXCEL_1365
+          - EXCEL_NEIS
+          title: Source
+        status:
+          type: string
+          enum:
+          - SUBMITTED
+          - APPROVED
+          - REJECTED
+          - CANCELLED
+          title: Status
+        is_counted_as_volunteer:
+          type: boolean
+          title: Is Counted As Volunteer
+        is_disciplinary:
+          type: boolean
+          title: Is Disciplinary
+        attachment_path:
+          title: Attachment Path
+          nullable: true
+          type: string
+        review_comment:
+          title: Review Comment
+          nullable: true
+          type: string
+        reviewed_at:
+          title: Reviewed At
+          nullable: true
+          type: string
+          format: date-time
+        version:
+          type: integer
+          title: Version
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+        student_cumulative_hours:
+          type: number
+          title: Student Cumulative Hours
+      additionalProperties: false
+      type: object
+      required:
+      - volunteer_id
+      - student_id
+      - year_id
+      - semester
+      - plan_id
+      - title
+      - location_type
+      - category
+      - assistant_type
+      - organization
+      - activity_date
+      - applied_hours
+      - approved_hours
+      - is_holiday
+      - has_no_classes
+      - special_reason
+      - activity_content
+      - source
+      - status
+      - is_counted_as_volunteer
+      - is_disciplinary
+      - attachment_path
+      - review_comment
+      - reviewed_at
+      - version
+      - created_at
+      - updated_at
+      - student_cumulative_hours
+      title: RecordReviewView
+    PartCSrFormatBatchGrantView:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          description: 응답 데이터 페이로드
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCBatchGrantView'
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/ErrorDetail'
+      type: object
+      title: SrFormat[BatchGrantView]
+    PartCSrFormatNotificationPage:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          description: 응답 데이터 페이로드
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCNotificationPage'
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/ErrorDetail'
+      type: object
+      title: SrFormat[NotificationPage]
+    PartCSrFormatNotificationView:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          description: 응답 데이터 페이로드
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCNotificationView'
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/ErrorDetail'
+      type: object
+      title: SrFormat[NotificationView]
+    PartCSrFormatNotificationsRead:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          description: 응답 데이터 페이로드
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCNotificationsRead'
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/ErrorDetail'
+      type: object
+      title: SrFormat[NotificationsRead]
+    PartCSrFormatRecordReviewView:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          description: 응답 데이터 페이로드
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCRecordReviewView'
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/ErrorDetail'
+      type: object
+      title: SrFormat[RecordReviewView]
+    PartCSrFormatUploadTicketResponse:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          description: 응답 데이터 페이로드
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCUploadTicketResponse'
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/ErrorDetail'
+      type: object
+      title: SrFormat[UploadTicketResponse]
+    PartCUploadTicketResponse:
+      properties:
+        ticket:
+          type: string
+          title: Ticket
+        download_url:
+          type: string
+          title: Download Url
+        expires_in:
+          type: integer
+          title: Expires In
+      type: object
+      required:
+      - ticket
+      - download_url
+      - expires_in
+      title: UploadTicketResponse
+      description: '[STOR-02] 60초 일회용 다운로드 티켓 응답 DTO.'
 paths:
   /auth/login:
     post:
@@ -3345,26 +4145,69 @@ paths:
   /notifications:
     get:
       tags:
-      - Part C - Volunteer & Points
-      summary: 내 알림 목록 페이징 조회
-      description: 벌점 10/20점 단계 알림, 증빙/봉사 심사 결과 알림 등 로그인 사용자에게 발송된 알림 목록을 조회합니다.
+      - Part C - Notifications
+      summary: List Notifications
+      security:
+      - BearerAuth: []
       parameters:
-      - $ref: '#/components/parameters/PageParam'
-      - $ref: '#/components/parameters/SizeParam'
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 10000
+          minimum: 1
+          default: 1
+          title: Page
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Size
       - name: unread_only
         in: query
         required: false
         schema:
           type: boolean
           default: false
+          title: Unread Only
+      - name: category
+        in: query
+        required: false
+        schema:
+          title: Category
+          nullable: true
+          enum:
+          - DEMERIT_ALERT
+          - SUBMISSION_REVIEW
+          - APPEAL
+          - VOLUNTEER
+          - PROMOTION
+          - SYSTEM
+          type: string
       responses:
         '200':
-          description: 알림 목록 조회 성공
+          description: Successful Response
           content:
             application/json:
-              schema: *id004
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatNotificationPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /notifications/stream-ticket:
@@ -3399,46 +4242,71 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /notifications/{id}/read:
+  /notifications/{notification_id}/read:
     patch:
       tags:
-      - Part C - Volunteer & Points
-      summary: 개별 알림 읽음 처리
-      description: 특정 알림을 읽음 상태로 변경합니다.
+      - Part C - Notifications
+      summary: Mark One
+      security:
+      - BearerAuth: []
       parameters:
-      - name: id
+      - name: notification_id
         in: path
         required: true
         schema:
           type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          title: Notification Id
       responses:
         '200':
-          description: 읽음 처리 완료
+          description: Successful Response
           content:
             application/json:
-              schema: *id004
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatNotificationView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /notifications/read-all:
     patch:
       tags:
-      - Part C - Volunteer & Points
-      summary: 모든 알림 일괄 읽음 처리
-      description: 사용자의 모든 미확인 알림을 일괄 읽음 상태로 변경합니다.
+      - Part C - Notifications
+      summary: Mark All
       responses:
         '200':
-          description: 일괄 읽음 처리 완료
+          description: Successful Response
           content:
             application/json:
-              schema: *id004
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatNotificationsRead'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - BearerAuth: []
   /students/{student_id}/certification-status:
     get:
       tags: &id005
@@ -5377,209 +6245,152 @@ paths:
         조회/변경은 소유권/실제 학년도별 학급 인가 및 감사 로그를 적용합니다.'
   /volunteer/records/{record_id}/download-ticket:
     post:
-      tags: *id007
-      summary: 봉사 확인서 증빙 다운로드 서명 티켓 발급
-      description: 봉사 확인서 첨부파일을 다운로드하기 위한 60초 일회용 서명 티켓을 발급합니다.
+      tags:
+      - Part C - Volunteer & Points
+      summary: Record Ticket
+      security:
+      - BearerAuth: []
       parameters:
-      - $ref: '#/components/parameters/RecordIdPath'
+      - name: record_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          maximum: 2147483647
+          minimum: 1
+          title: Record Id
       responses:
         '200':
-          description: 티켓 발급 완료
+          description: Successful Response
           content:
             application/json:
-              schema: *id008
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatUploadTicketResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /volunteer/records/{record_id}/review:
     patch:
-      tags: *id007
-      summary: 교사 봉사 확인서 심사 (승인 / 인정시간 조정 / 반려)
-      description: 교사가 확인서를 검토하여 최종 인정 봉사시간을 확정 승인(APPROVED)하거나 사유와 함께 반려(REJECTED)합니다.
-        승인된 시간은 인성 영역 점수 및 3년 누적 85시간 게이지에 자동 합산됩니다.
+      tags:
+      - Part C - Volunteer & Points
+      summary: Review Record
+      security:
+      - BearerAuth: []
       parameters:
-      - $ref: '#/components/parameters/RecordIdPath'
+      - name: record_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          maximum: 2147483647
+          minimum: 1
+          title: Record Id
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                status:
-                  type: string
-                  enum:
-                  - APPROVED
-                  - REJECTED
-                  example: APPROVED
-                approved_hours:
-                  type: number
-                  nullable: true
-                  example: 4.0
-                rejection_reason:
-                  type: string
-                  nullable: true
-                version:
-                  type: integer
-                  example: 1
-              required:
-              - status
-              - version
+              $ref: '#/components/schemas/PartCRecordReview'
       responses:
         '200':
-          description: 확인서 심사 완료
+          description: Successful Response
           content:
             application/json:
-              schema: *id008
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatRecordReviewView'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /volunteer/records/grant:
     post:
-      tags: *id007
-      summary: 교사 직접 단일 학생 봉사시간 부여 (즉시 승인)
-      description: 교사가 특정 학생에게 봉사시간을 직접 부여하여 즉시 인정완료(APPROVED, input_source=TEACHER_DIRECT)
-        처리합니다. 일일 및 학기 상한 검증을 적용합니다.
+      tags:
+      - Part C - Volunteer & Points
+      summary: Grant Record
       requestBody:
-        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                student_id:
-                  type: integer
-                  example: 101
-                title:
-                  type: string
-                  example: 교내 방송실 음향 장비 정비 도우미
-                location_type:
-                  type: string
-                  enum:
-                  - INSCHOOL
-                  - OUTSCHOOL
-                  default: INSCHOOL
-                category:
-                  type: string
-                  enum:
-                  - GENERAL
-                  - ASSISTANT
-                  default: ASSISTANT
-                assistant_type:
-                  type: string
-                  enum:
-                  - BROADCAST
-                  - MEAL
-                  - LIBRARY
-                  - ENV
-                  - NONE
-                  default: BROADCAST
-                organization:
-                  type: string
-                  example: 부산소프트웨어마이스터고
-                activity_date:
-                  type: string
-                  format: date
-                  example: '2026-05-10'
-                approved_hours:
-                  type: number
-                  example: 2.0
-                activity_content:
-                  type: string
-                  example: 개교기념식 방송 음향 지원 활동 2시간
-              required:
-              - student_id
-              - title
-              - activity_date
-              - approved_hours
+              $ref: '#/components/schemas/PartCRecordGrant'
+        required: true
       responses:
         '201':
-          description: 봉사시간 직접 부여 완료
+          description: Successful Response
           content:
             application/json:
-              schema: *id008
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatRecordView'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - BearerAuth: []
   /volunteer/records/batch-grant:
     post:
-      tags: *id007
-      summary: 교사 다중 학생 단체 봉사시간 일괄 부여
-      description: 학급 전체 또는 동아리 학생들에게 단체 봉사활동 시간을 일괄 부여하여 즉시 인정 처리합니다.
+      tags:
+      - Part C - Volunteer & Points
+      summary: Batch Grant
       requestBody:
-        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                student_ids:
-                  type: array
-                  items:
-                    type: integer
-                  example:
-                  - 101
-                  - 102
-                  - 103
-                  - 104
-                title:
-                  type: string
-                  example: 교내 환경정화 봉사활동
-                location_type:
-                  type: string
-                  default: INSCHOOL
-                category:
-                  type: string
-                  default: GENERAL
-                organization:
-                  type: string
-                  example: 부산소프트웨어마이스터고
-                activity_date:
-                  type: string
-                  format: date
-                  example: '2026-05-08'
-                approved_hours:
-                  type: number
-                  example: 2.0
-                activity_content:
-                  type: string
-                  example: 실습동 주변 분리수거 및 화단 정비 2시간
-              required:
-              - student_ids
-              - title
-              - activity_date
-              - approved_hours
+              $ref: '#/components/schemas/PartCRecordBatchGrant'
+        required: true
       responses:
         '200':
-          description: 단체 일괄 부여 완료
+          description: Successful Response
           content:
             application/json:
-              schema: *id008
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatBatchGrantView'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - BearerAuth: []
   /volunteer/records/upload-excel:
     post:
       tags: *id007
@@ -5723,49 +6534,38 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
   /volunteer/penalty-offset:
     post:
-      tags: *id007
-      summary: 징계(선도) 봉사활동 등록 (졸업 85시간 실적 완전 제외)
-      description: 선도처분 등 징계 목적의 봉사시간을 등록합니다. 본 건은 is_disciplinary=TRUE,
-        is_counted_as_volunteer=FALSE로 강제되어 졸업 85시간 및 역량인증제 평가 점수 계산에서 엄격히 원천 제외됩니다. (담당 정담임/부담임, admin 전용 — PNT-06 벌점 상쇄 기능 폐지)
+      tags:
+      - Part C - Volunteer & Points
+      summary: Disciplinary
       requestBody:
-        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                student_id:
-                  type: integer
-                  example: 101
-                volunteer_hours:
-                  type: number
-                  example: 5.0
-                activity_date:
-                  type: string
-                  format: date
-                  example: '2026-11-16'
-                reason:
-                  type: string
-                  example: 선도위원회 특별 교육 및 교내 징계(선도) 봉사 5시간 이수
-              required:
-              - student_id
-              - volunteer_hours
-              - activity_date
-              - reason
+              $ref: '#/components/schemas/PartCPenaltyCreate'
+        required: true
       responses:
         '201':
-          description: 징계(선도) 봉사 등록 완료
+          description: Successful Response
           content:
             application/json:
-              schema: *id008
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatRecordView'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - BearerAuth: []
   /points:
     post:
       tags: *id007

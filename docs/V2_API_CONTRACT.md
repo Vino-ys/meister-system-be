@@ -3197,6 +3197,16 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
 
 ---
 
+### 봉사 심사·부여 / 알림 센터 구현 보충 (issue #37, 1차)
+
+- VOL-12/13/14/15/21과 NOTI-01/03/04를 구현합니다. NOTI-02는 기존 Part A `/notifications/unread-count`를 재사용합니다. 공개 명세의 실제 DTO는 openapi_v2.yaml PartC 스키마를 따릅니다.
+- 심사는 SUBMITTED 본인 학급 기록에 대해 ACTIVE/GRACE_PERIOD에서만 가능합니다. APPROVED는 인정 시간과 교사 확인 `verified_is_holiday/verified_has_no_classes/verified_special_reason`을 받아 상한을 다시 검사하고 확인 값을 저장합니다. 학생이 신청한 예외 플래그만으로 8시간을 인정하지 않습니다. REJECTED는 인정 시간 없이 의견이 필수이며 학생 신청 값은 보완/재제출을 위해 보존합니다. status/시간/version 변경과 수신 알림/감사를 같은 트랜잭션으로 처리합니다. 응답은 RecordReviewView(기존 RecordView + student_cumulative_hours)입니다.
+- 직접 부여는 교사/관리자가 교내 활동을 확인하고 등록하는 API입니다. GENERAL/ASSISTANT만 허용하고 도우미는 assistant_type 필수입니다. 학생 ID와 인정 시간은 교사 DTO의 의도된 입력이며 role/source/status/reviewer/징계 플래그 등은 서버가 결정합니다. 학생은 해당 역할 가드를 통과하지 못합니다. 교사 확인 예외의 입력 이름은 위 verified_*입니다.
+- batch-grant는 고유 학생 ID 최대 100명, ID 오름차순 잠금, **전체 원자 반영**입니다. 한 학생의 인가/상한/감사라도 실패하면 전부 롤백합니다. 실패 건을 성공 응답으로 건너뛰지 않습니다. 성공 응답 BatchGrantView에 전체 건수/성공 건수와 records를 반환합니다.
+- 징계 봉사는 담당 담임/부담임 또는 관리자만 등록합니다. source=TEACHER, APPROVED, is_disciplinary=TRUE, is_counted_as_volunteer=FALSE를 서버에서 강제합니다. 85시간/인증 점수와 일반 봉사 시간 상한에 섞지 않습니다. 시간은 0.5 단위, 1일 8시간 이하입니다.
+- CLOSED는 배정된 교사의 명시적 연도 목록/단건 읽기를 일관되게 허용하고 심사·직접 부여·학생 수정은 계속 차단합니다. 집계의 special_reason은 strip 후 유효성을 판단합니다.
+- 알림 목록과 읽음 처리는 관리자도 recipient_uuid=현재 Actor.uuid 범위만 사용합니다. 다른 수신자/미존재 알림은 같은 404이며 단건 읽음은 멱등적입니다. 활동 본문/사유를 알림에 복사하지 않고 대상 PK와 일반 안내 메시지만 기록합니다. 허용 목록/읽음은 감사하며 감사 실패 시 읽음 변경도 롤백합니다. 미확인 수의 공통 Part A API는 기존 정책을 유지합니다.
+
 ### [VOL-12] 봉사 증빙 확인서 다운로드 티켓 발급
 - **Method & Path**: `POST /api/v2/volunteer/records/{record_id}/download-ticket`
 - **인가(RBAC)**: 학생 본인, 담당 교사, 관리자
