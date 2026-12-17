@@ -41,7 +41,7 @@ async def validate_record_budget(conn: Any, row: dict, *, exclude_id: int = 0) -
             row["activity_date"].weekday() >= 5
             or row["is_holiday"]
             or row["has_no_classes"]
-            or bool(row.get("special_reason"))
+            or bool((row.get("special_reason") or "").strip())
         )
         if daily + row["applied_hours"] > (Decimal(8) if exceptional else Decimal(2)):
             raise AppException(ErrorCode.VOLUNTEER_DAILY_LIMIT_EXCEEDED)

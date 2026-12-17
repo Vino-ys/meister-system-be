@@ -39,7 +39,7 @@ async def precheck_reader(
                    JOIN teachers t ON t.teachers_id = tya.teacher_id
                    WHERE tya.teacher_id = %s AND tya.is_active = TRUE
                    AND COALESCE(t.is_deleted, FALSE) = FALSE
-                   AND ay.status IN ('ACTIVE', 'GRACE_PERIOD')
+                   AND ay.status IN ('ACTIVE', 'GRACE_PERIOD', 'CLOSED')
                    AND tya.position IN ('정담임', '부담임')
                    ORDER BY (ay.status = 'ACTIVE') DESC, ay.year DESC LIMIT 1""",
                 (actor.teachers_id,),

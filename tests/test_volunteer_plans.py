@@ -134,7 +134,7 @@ class PlanCursor(FakeCursor):
                     and a["is_active"]
                     and a["position"] in {"정담임", "부담임"}
                     and any(
-                        y["year_id"] == a["year_id"] and y["status"] in {"ACTIVE", "GRACE_PERIOD"}
+                        y["year_id"] == a["year_id"] and y["status"] in {"ACTIVE", "GRACE_PERIOD", "CLOSED"}
                         for y in state.academic_years
                     )
                     and any(t["teachers_id"] == a["teacher_id"] and not t["is_deleted"] for t in state.teachers)
