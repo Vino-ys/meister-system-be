@@ -35,3 +35,11 @@ async def test_core_xlsx_tmp_suffix_accepts_normal_and_rejects_malformed(tmp_pat
     finally:
         await bad.close()
     assert not list((tmp_path / "uploads").rglob("*.tmp"))
+
+    for category in ("../../outside", "/tmp", "volunteer_records/../../outside"):
+        unsafe = UploadFile(io.BytesIO(p.read_bytes()), filename="official.xlsx")
+        try:
+            with pytest.raises(AppException):
+                await save_upload_file(unsafe, category=category)
+        finally:
+            await unsafe.close()
