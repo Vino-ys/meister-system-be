@@ -416,6 +416,22 @@ CREATE TABLE batch_tasks
   PRIMARY KEY (task_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT '대용량 Excel 비동기 배치 및 SSE 진행률 관리 테이블';
 
+CREATE TABLE volunteer_criteria
+(
+ year_id INT NOT NULL PRIMARY KEY,
+ graduation_goal_hours DECIMAL(5,2) NOT NULL DEFAULT 85.00,
+ weekday_daily_cap_hours DECIMAL(5,2) NOT NULL DEFAULT 2.00,
+ weekday_max_special_cap_hours DECIMAL(5,2) NOT NULL DEFAULT 8.00,
+ holiday_daily_cap_hours DECIMAL(5,2) NOT NULL DEFAULT 8.00,
+ assistant_semester_cap_hours DECIMAL(5,2) NOT NULL DEFAULT 20.00,
+ CONSTRAINT fk_volunteer_criteria_year FOREIGN KEY(year_id) REFERENCES academic_years(year_id) ON DELETE CASCADE,
+ CONSTRAINT ck_volunteer_criteria_bounds CHECK (
+ graduation_goal_hours=85 AND weekday_daily_cap_hours>0 AND weekday_daily_cap_hours<=2
+ AND weekday_max_special_cap_hours>=weekday_daily_cap_hours AND weekday_max_special_cap_hours<=8
+ AND holiday_daily_cap_hours>=weekday_daily_cap_hours AND holiday_daily_cap_hours<=8
+ AND assistant_semester_cap_hours>0 AND assistant_semester_cap_hours<=20)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE volunteer_plans
 (
   plan_id           INT          NOT NULL AUTO_INCREMENT COMMENT '봉사 사전 계획서 고유 ID',
@@ -482,6 +498,15 @@ CREATE TABLE volunteer_records
   PRIMARY KEY (volunteer_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT '봉사활동 실적 원장 테이블 (징계 봉사 격리 포함)';
 
+CREATE TABLE volunteer_import_entries
+(
+ fingerprint CHAR(64) NOT NULL PRIMARY KEY,
+ year_id INT NOT NULL,
+ volunteer_id INT NULL,
+ CONSTRAINT fk_volunteer_import_year FOREIGN KEY(year_id) REFERENCES academic_years(year_id),
+ CONSTRAINT fk_volunteer_import_record FOREIGN KEY(volunteer_id) REFERENCES volunteer_records(volunteer_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE merit_rules
 (
   rule_id        INT          NOT NULL AUTO_INCREMENT COMMENT '생활규정 상벌점 항목 ID',
@@ -490,6 +515,7 @@ CREATE TABLE merit_rules
   type           ENUM('MERIT', 'DEMERIT') NOT NULL COMMENT '상점(MERIT) / 벌점(DEMERIT) 구분',
   category       VARCHAR(50)  NOT NULL COMMENT '규정 분류 (예: 출결, 기숙사, 교칙, 선행)',
   title          VARCHAR(150) NOT NULL COMMENT '생활규정 사유 항목명',
+  description TEXT NULL,
   default_points DECIMAL(5,2) NOT NULL COMMENT '자동 부여 기본 점수',
   related_area   VARCHAR(100) NULL     COMMENT '연계 인증 영역 (예: 인성/직업의식)',
   is_active      BOOL         NOT NULL DEFAULT TRUE COMMENT '사용 여부',
