@@ -480,7 +480,7 @@ def test_record_openapi_matches_strict_runtime_contract():
 
     runtime = app.openapi()
     published = yaml.safe_load(Path("docs/openapi_v2.yaml").read_text())
-    assert len([p for p in runtime["paths"] if p.startswith(BASE)]) == 2
+    assert {BASE, BASE + "/{record_id}"} <= runtime["paths"].keys()
     for path, methods in [(BASE, ["get", "post"]), (BASE + "/{record_id}", ["get", "patch", "delete"])]:
         assert all(method in published["paths"][path.removeprefix("/api/v2")] for method in methods)
     schemas = published["components"]["schemas"]

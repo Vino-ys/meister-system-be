@@ -111,8 +111,15 @@ async def review_record(
             request=request,
             row=after,
             details={
-                "before": {"status": row["status"], "version": row["version"]},
-                "after": {"status": after["status"], "version": after["version"]},
+                "before": {"status": row["status"], "version": row["version"], "approved_hours": row["approved_hours"]},
+                "after": {
+                    "status": after["status"],
+                    "version": after["version"],
+                    "approved_hours": after["approved_hours"],
+                    "is_holiday": after["is_holiday"],
+                    "has_no_classes": after["has_no_classes"],
+                    "has_special_reason": bool((after["special_reason"] or "").strip()),
+                },
             },
         )
         async with conn.cursor(cursor=DictCursor) as cur:
@@ -195,6 +202,12 @@ async def insert_award(
         record_id,
         request=request,
         row=after,
+        details={
+            "approved_hours": after["approved_hours"],
+            "is_disciplinary": disciplinary,
+            "is_counted_as_volunteer": not disciplinary,
+            "source": source,
+        },
     )
     return view(after)
 

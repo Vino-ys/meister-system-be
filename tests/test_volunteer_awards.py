@@ -206,6 +206,13 @@ async def test_review_requires_teacher_verified_exception_and_notifies(client, d
         )
     ).status_code == 409
     assert len(db_state.notifications) == 1
+    import json
+    from decimal import Decimal
+
+    detail = json.loads(db_state.system_audit_logs[-1]["details"])
+    assert Decimal(detail["after"]["approved_hours"]) == Decimal(8)
+    assert detail["after"]["is_holiday"] is True
+    assert "review_comment" not in detail["after"]
 
 
 async def test_foreign_and_general_teacher_cannot_review(client, db_state):
@@ -313,3 +320,33 @@ async def test_batch_audit_failure_after_first_insert_rolls_back_everything(clie
     r = await client.post(BASE + "/batch-grant", headers=headers(db_state, "normal_t"), json=data)
     assert r.status_code == 500 and calls == 2
     assert not db_state.volunteer_records and not db_state.notifications and not db_state.system_audit_logs
+
+
+def test_staff_and_notification_contracts_are_strict_and_documented():
+    from pathlib import Path
+
+    import yaml
+
+    from main import app
+
+    runtime = app.openapi()
+    published = yaml.safe_load(Path("docs/openapi_v2.yaml").read_text())
+    expected = {
+        "/volunteer/records/{record_id}/review": "patch",
+        "/volunteer/records/grant": "post",
+        "/volunteer/records/batch-grant": "post",
+        "/volunteer/records/{record_id}/download-ticket": "post",
+        "/volunteer/penalty-offset": "post",
+        "/notifications": "get",
+        "/notifications/{notification_id}/read": "patch",
+        "/notifications/read-all": "patch",
+    }
+    for path, method in expected.items():
+        assert method in runtime["paths"]["/api/v2" + path]
+        assert method in published["paths"][path]
+    schemas = published["components"]["schemas"]
+    assert schemas["PartCRecordReview"]["additionalProperties"] is False
+    assert "verified_is_holiday" in schemas["PartCRecordReview"]["properties"]
+    assert "is_holiday" not in schemas["PartCRecordReview"]["properties"]
+    assert "source" not in schemas["PartCRecordGrant"]["properties"]
+    assert "recipient_uuid" not in schemas["PartCNotificationView"]["properties"]
