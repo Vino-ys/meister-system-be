@@ -2381,7 +2381,7 @@ components:
           description: 페이징 또는 부가 메타데이터
           nullable: true
           anyOf:
-          - $ref: '#/components/schemas/PageMetadata'
+          - $ref: '#/components/schemas/PartCPageMetadata'
           - additionalProperties: true
             type: object
         status_code:
@@ -2398,7 +2398,7 @@ components:
           description: 실패 시 에러 객체
           nullable: true
           allOf:
-          - $ref: '#/components/schemas/ErrorDetail'
+          - $ref: '#/components/schemas/PartCErrorDetail'
       type: object
       title: SrFormat[PlanDeleted]
     PartCSrFormatPlanList:
@@ -2428,7 +2428,7 @@ components:
           description: 페이징 또는 부가 메타데이터
           nullable: true
           anyOf:
-          - $ref: '#/components/schemas/PageMetadata'
+          - $ref: '#/components/schemas/PartCPageMetadata'
           - additionalProperties: true
             type: object
         status_code:
@@ -2445,7 +2445,7 @@ components:
           description: 실패 시 에러 객체
           nullable: true
           allOf:
-          - $ref: '#/components/schemas/ErrorDetail'
+          - $ref: '#/components/schemas/PartCErrorDetail'
       type: object
       title: SrFormat[PlanList]
     PartCSrFormatPlanView:
@@ -2475,7 +2475,7 @@ components:
           description: 페이징 또는 부가 메타데이터
           nullable: true
           anyOf:
-          - $ref: '#/components/schemas/PageMetadata'
+          - $ref: '#/components/schemas/PartCPageMetadata'
           - additionalProperties: true
             type: object
         status_code:
@@ -2492,7 +2492,7 @@ components:
           description: 실패 시 에러 객체
           nullable: true
           allOf:
-          - $ref: '#/components/schemas/ErrorDetail'
+          - $ref: '#/components/schemas/PartCErrorDetail'
       type: object
       title: SrFormat[PlanView]
     PartCRecordCreate:
@@ -2833,7 +2833,7 @@ components:
           description: 페이징 또는 부가 메타데이터
           nullable: true
           anyOf:
-          - $ref: '#/components/schemas/PageMetadata'
+          - $ref: '#/components/schemas/PartCPageMetadata'
           - additionalProperties: true
             type: object
         status_code:
@@ -2850,7 +2850,7 @@ components:
           description: 실패 시 에러 객체
           nullable: true
           allOf:
-          - $ref: '#/components/schemas/ErrorDetail'
+          - $ref: '#/components/schemas/PartCErrorDetail'
       type: object
       title: SrFormat[RecordDeleted]
     PartCSrFormatRecordList:
@@ -2880,7 +2880,7 @@ components:
           description: 페이징 또는 부가 메타데이터
           nullable: true
           anyOf:
-          - $ref: '#/components/schemas/PageMetadata'
+          - $ref: '#/components/schemas/PartCPageMetadata'
           - additionalProperties: true
             type: object
         status_code:
@@ -2897,7 +2897,7 @@ components:
           description: 실패 시 에러 객체
           nullable: true
           allOf:
-          - $ref: '#/components/schemas/ErrorDetail'
+          - $ref: '#/components/schemas/PartCErrorDetail'
       type: object
       title: SrFormat[RecordList]
     PartCSrFormatRecordView:
@@ -2927,7 +2927,7 @@ components:
           description: 페이징 또는 부가 메타데이터
           nullable: true
           anyOf:
-          - $ref: '#/components/schemas/PageMetadata'
+          - $ref: '#/components/schemas/PartCPageMetadata'
           - additionalProperties: true
             type: object
         status_code:
@@ -2944,7 +2944,7 @@ components:
           description: 실패 시 에러 객체
           nullable: true
           allOf:
-          - $ref: '#/components/schemas/ErrorDetail'
+          - $ref: '#/components/schemas/PartCErrorDetail'
       type: object
       title: SrFormat[RecordView]
     PartCBatchGrantView:
@@ -3474,7 +3474,7 @@ components:
           description: 페이징 또는 부가 메타데이터
           nullable: true
           anyOf:
-          - $ref: '#/components/schemas/PageMetadata'
+          - $ref: '#/components/schemas/PartCPageMetadata'
           - additionalProperties: true
             type: object
         status_code:
@@ -3491,7 +3491,7 @@ components:
           description: 실패 시 에러 객체
           nullable: true
           allOf:
-          - $ref: '#/components/schemas/ErrorDetail'
+          - $ref: '#/components/schemas/PartCErrorDetail'
       type: object
       title: SrFormat[BatchGrantView]
     PartCSrFormatNotificationPage:
@@ -3521,7 +3521,7 @@ components:
           description: 페이징 또는 부가 메타데이터
           nullable: true
           anyOf:
-          - $ref: '#/components/schemas/PageMetadata'
+          - $ref: '#/components/schemas/PartCPageMetadata'
           - additionalProperties: true
             type: object
         status_code:
@@ -3538,7 +3538,7 @@ components:
           description: 실패 시 에러 객체
           nullable: true
           allOf:
-          - $ref: '#/components/schemas/ErrorDetail'
+          - $ref: '#/components/schemas/PartCErrorDetail'
       type: object
       title: SrFormat[NotificationPage]
     PartCSrFormatNotificationView:
@@ -3568,7 +3568,7 @@ components:
           description: 페이징 또는 부가 메타데이터
           nullable: true
           anyOf:
-          - $ref: '#/components/schemas/PageMetadata'
+          - $ref: '#/components/schemas/PartCPageMetadata'
           - additionalProperties: true
             type: object
         status_code:
@@ -3585,7 +3585,7 @@ components:
           description: 실패 시 에러 객체
           nullable: true
           allOf:
-          - $ref: '#/components/schemas/ErrorDetail'
+          - $ref: '#/components/schemas/PartCErrorDetail'
       type: object
       title: SrFormat[NotificationView]
     PartCSrFormatNotificationsRead:
@@ -3615,7 +3615,7 @@ components:
           description: 페이징 또는 부가 메타데이터
           nullable: true
           anyOf:
-          - $ref: '#/components/schemas/PageMetadata'
+          - $ref: '#/components/schemas/PartCPageMetadata'
           - additionalProperties: true
             type: object
         status_code:
@@ -3632,7 +3632,7 @@ components:
           description: 실패 시 에러 객체
           nullable: true
           allOf:
-          - $ref: '#/components/schemas/ErrorDetail'
+          - $ref: '#/components/schemas/PartCErrorDetail'
       type: object
       title: SrFormat[NotificationsRead]
     PartCSrFormatRecordReviewView:
@@ -3662,7 +3662,7 @@ components:
           description: 페이징 또는 부가 메타데이터
           nullable: true
           anyOf:
-          - $ref: '#/components/schemas/PageMetadata'
+          - $ref: '#/components/schemas/PartCPageMetadata'
           - additionalProperties: true
             type: object
         status_code:
@@ -3679,7 +3679,7 @@ components:
           description: 실패 시 에러 객체
           nullable: true
           allOf:
-          - $ref: '#/components/schemas/ErrorDetail'
+          - $ref: '#/components/schemas/PartCErrorDetail'
       type: object
       title: SrFormat[RecordReviewView]
     PartCSrFormatUploadTicketResponse:
@@ -3709,7 +3709,7 @@ components:
           description: 페이징 또는 부가 메타데이터
           nullable: true
           anyOf:
-          - $ref: '#/components/schemas/PageMetadata'
+          - $ref: '#/components/schemas/PartCPageMetadata'
           - additionalProperties: true
             type: object
         status_code:
@@ -3726,7 +3726,7 @@ components:
           description: 실패 시 에러 객체
           nullable: true
           allOf:
-          - $ref: '#/components/schemas/ErrorDetail'
+          - $ref: '#/components/schemas/PartCErrorDetail'
       type: object
       title: SrFormat[UploadTicketResponse]
     PartCUploadTicketResponse:
@@ -3747,6 +3747,1256 @@ components:
       - expires_in
       title: UploadTicketResponse
       description: '[STOR-02] 60초 일회용 다운로드 티켓 응답 DTO.'
+    PartCBodypreviewapiv2volunteerrecordsuploadexcelpost:
+      properties:
+        file:
+          type: string
+          format: binary
+          contentMediaType: application/octet-stream
+          title: File
+        source_type:
+          type: string
+          enum:
+          - '1365'
+          - NEIS
+          title: Source Type
+      type: object
+      required:
+      - file
+      - source_type
+      title: Body_preview_api_v2_volunteer_records_upload_excel_post
+    PartCCriteriaUpdate:
+      properties:
+        year:
+          type: integer
+          maximum: 2199.0
+          minimum: 2000.0
+          title: Year
+        total_target_hours:
+          anyOf:
+          - type: number
+            multipleOf: 0.5
+            exclusiveMinimum: true
+            minimum: 0.0
+          - type: string
+          title: Total Target Hours
+          default: '85'
+        weekday_max_hours:
+          anyOf:
+          - type: number
+            multipleOf: 0.5
+            maximum: 2.0
+            exclusiveMinimum: true
+            minimum: 0.0
+          - type: string
+          title: Weekday Max Hours
+          default: '2'
+        weekday_reason_max_hours:
+          anyOf:
+          - type: number
+            multipleOf: 0.5
+            maximum: 8.0
+            exclusiveMinimum: true
+            minimum: 0.0
+          - type: string
+          title: Weekday Reason Max Hours
+          default: '8'
+        holiday_max_hours:
+          anyOf:
+          - type: number
+            multipleOf: 0.5
+            maximum: 8.0
+            exclusiveMinimum: true
+            minimum: 0.0
+          - type: string
+          title: Holiday Max Hours
+          default: '8'
+        semester_assistant_max_hours:
+          anyOf:
+          - type: number
+            multipleOf: 0.5
+            maximum: 20.0
+            exclusiveMinimum: true
+            minimum: 0.0
+          - type: string
+          title: Semester Assistant Max Hours
+          default: '20'
+      additionalProperties: false
+      type: object
+      required:
+      - year
+      title: CriteriaUpdate
+    PartCCriteriaView:
+      properties:
+        year:
+          type: integer
+          title: Year
+        graduation_goal_hours:
+          type: number
+          title: Graduation Goal Hours
+        weekday_daily_cap_hours:
+          type: number
+          title: Weekday Daily Cap Hours
+        weekday_max_special_cap_hours:
+          type: number
+          title: Weekday Max Special Cap Hours
+        holiday_daily_cap_hours:
+          type: number
+          title: Holiday Daily Cap Hours
+        assistant_semester_cap_hours:
+          type: number
+          title: Assistant Semester Cap Hours
+      additionalProperties: false
+      type: object
+      required:
+      - year
+      - graduation_goal_hours
+      - weekday_daily_cap_hours
+      - weekday_max_special_cap_hours
+      - holiday_daily_cap_hours
+      - assistant_semester_cap_hours
+      title: CriteriaView
+    PartCErrorDetail:
+      properties:
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 에러 코드
+        message:
+          type: string
+          title: Message
+          description: 사용자 안내 에러 메시지
+      type: object
+      required:
+      - code
+      - message
+      title: ErrorDetail
+      description: 표준 에러 상세 정보 (레거시 3필드 호환 `error` 필드).
+    PartCHTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/PartCValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    PartCImportConfirm:
+      properties:
+        preview_token:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          title: Preview Token
+        skip_errors:
+          type: boolean
+          title: Skip Errors
+          default: false
+      additionalProperties: false
+      type: object
+      required:
+      - preview_token
+      title: ImportConfirm
+    PartCImportErrorRow:
+      properties:
+        row:
+          type: integer
+          title: Row
+        reason:
+          type: string
+          title: Reason
+      additionalProperties: false
+      type: object
+      required:
+      - row
+      - reason
+      title: ImportErrorRow
+    PartCImportPreview:
+      properties:
+        preview_token:
+          type: string
+          title: Preview Token
+        total_rows:
+          type: integer
+          title: Total Rows
+        valid_rows_count:
+          type: integer
+          title: Valid Rows Count
+        error_rows_count:
+          type: integer
+          title: Error Rows Count
+        errors:
+          items:
+            $ref: '#/components/schemas/PartCImportErrorRow'
+          type: array
+          title: Errors
+        expires_in:
+          type: integer
+          title: Expires In
+          default: 600
+      additionalProperties: false
+      type: object
+      required:
+      - preview_token
+      - total_rows
+      - valid_rows_count
+      - error_rows_count
+      - errors
+      title: ImportPreview
+    PartCImportResult:
+      properties:
+        applied_count:
+          type: integer
+          title: Applied Count
+      additionalProperties: false
+      type: object
+      required:
+      - applied_count
+      title: ImportResult
+    PartCPageMetadata:
+      properties:
+        page:
+          type: integer
+          minimum: 1.0
+          title: Page
+          description: 현재 페이지 번호 (1부터 시작)
+        size:
+          type: integer
+          minimum: 1.0
+          title: Size
+          description: 페이지당 항목 수
+        total_elements:
+          type: integer
+          minimum: 0.0
+          title: Total Elements
+          description: 전체 항목 수
+        total_pages:
+          type: integer
+          minimum: 0.0
+          title: Total Pages
+          description: 전체 페이지 수
+        has_next:
+          type: boolean
+          title: Has Next
+          description: 다음 페이지 존재 여부
+        has_prev:
+          type: boolean
+          title: Has Prev
+          description: 이전 페이지 존재 여부
+        server_time:
+          type: string
+          title: Server Time
+          description: 서버 현재 시각 (KST ISO-8601)
+      type: object
+      required:
+      - page
+      - size
+      - total_elements
+      - total_pages
+      - has_next
+      - has_prev
+      title: PageMetadata
+      description: 목록 조회 API 표준 페이징 메타데이터.
+    PartCPointCreate:
+      properties:
+        student_id:
+          type: integer
+          maximum: 2147483647.0
+          exclusiveMinimum: true
+          title: Student Id
+          minimum: 0.0
+        rule_code:
+          type: string
+          pattern: ^[A-Z0-9][A-Z0-9_-]{0,19}$
+          title: Rule Code
+        reason:
+          type: string
+          maxLength: 2000
+          minLength: 1
+          title: Reason
+        occurred_at:
+          type: string
+          format: date
+          title: Occurred At
+        related_area:
+          title: Related Area
+          nullable: true
+          type: string
+          maxLength: 100
+          minLength: 1
+      additionalProperties: false
+      type: object
+      required:
+      - student_id
+      - rule_code
+      - reason
+      - occurred_at
+      title: PointCreate
+    PartCPointDeleted:
+      properties:
+        point_id:
+          type: integer
+          title: Point Id
+        deleted:
+          type: boolean
+          title: Deleted
+          default: true
+      additionalProperties: false
+      type: object
+      required:
+      - point_id
+      title: PointDeleted
+    PartCPointPage:
+      properties:
+        total:
+          type: integer
+          title: Total
+        items:
+          items:
+            $ref: '#/components/schemas/PartCPointView'
+          type: array
+          title: Items
+      additionalProperties: false
+      type: object
+      required:
+      - total
+      - items
+      title: PointPage
+    PartCPointUpdate:
+      properties:
+        points:
+          title: Points
+          nullable: true
+          anyOf:
+          - type: number
+            maximum: 999.99
+            minimum: -999.99
+          - type: string
+        reason:
+          title: Reason
+          nullable: true
+          type: string
+          maxLength: 2000
+          minLength: 1
+        occurred_at:
+          title: Occurred At
+          nullable: true
+          type: string
+          format: date
+      additionalProperties: false
+      type: object
+      title: PointUpdate
+    PartCPointView:
+      properties:
+        point_id:
+          type: integer
+          title: Point Id
+        student_id:
+          type: integer
+          title: Student Id
+        rule_name:
+          title: Rule Name
+          nullable: true
+          type: string
+        type:
+          type: string
+          enum:
+          - MERIT
+          - DEMERIT
+          title: Type
+        points:
+          type: number
+          title: Points
+        occurred_at:
+          type: string
+          format: date
+          title: Occurred At
+        assigned_by_name:
+          title: Assigned By Name
+          nullable: true
+          type: string
+        reason:
+          type: string
+          title: Reason
+        current_net_demerit:
+          type: number
+          title: Current Net Demerit
+          default: 0.0
+        threshold_alert_triggered:
+          type: boolean
+          title: Threshold Alert Triggered
+          default: false
+        alert_level:
+          title: Alert Level
+          nullable: true
+          type: integer
+        merits_point_id:
+          type: integer
+          title: Merits Point Id
+          readOnly: true
+      additionalProperties: false
+      type: object
+      required:
+      - point_id
+      - student_id
+      - rule_name
+      - type
+      - points
+      - occurred_at
+      - assigned_by_name
+      - reason
+      - merits_point_id
+      title: PointView
+    PartCRuleCreate:
+      properties:
+        code:
+          type: string
+          pattern: ^[A-Z0-9][A-Z0-9_-]{0,19}$
+          title: Code
+        name:
+          type: string
+          maxLength: 150
+          minLength: 1
+          title: Name
+        type:
+          type: string
+          enum:
+          - MERIT
+          - DEMERIT
+          title: Type
+        points:
+          anyOf:
+          - type: number
+            maximum: 999.99
+            minimum: -999.99
+          - type: string
+          title: Points
+        description:
+          title: Description
+          nullable: true
+          type: string
+          maxLength: 2000
+          minLength: 1
+        is_active:
+          type: boolean
+          title: Is Active
+          default: true
+      additionalProperties: false
+      type: object
+      required:
+      - code
+      - name
+      - type
+      - points
+      title: RuleCreate
+    PartCRuleUpdate:
+      properties:
+        name:
+          title: Name
+          nullable: true
+          type: string
+          maxLength: 150
+          minLength: 1
+        type:
+          title: Type
+          nullable: true
+          type: string
+          enum:
+          - MERIT
+          - DEMERIT
+        points:
+          title: Points
+          nullable: true
+          anyOf:
+          - type: number
+            maximum: 999.99
+            minimum: -999.99
+          - type: string
+        description:
+          title: Description
+          nullable: true
+          type: string
+          maxLength: 2000
+          minLength: 1
+        is_active:
+          title: Is Active
+          nullable: true
+          type: boolean
+      additionalProperties: false
+      type: object
+      title: RuleUpdate
+    PartCRuleView:
+      properties:
+        code:
+          type: string
+          pattern: ^[A-Z0-9][A-Z0-9_-]{0,19}$
+          title: Code
+        name:
+          type: string
+          maxLength: 150
+          minLength: 1
+          title: Name
+        type:
+          type: string
+          enum:
+          - MERIT
+          - DEMERIT
+          title: Type
+        points:
+          type: number
+          title: Points
+        description:
+          title: Description
+          nullable: true
+          type: string
+          maxLength: 2000
+          minLength: 1
+        is_active:
+          type: boolean
+          title: Is Active
+          default: true
+        id:
+          type: integer
+          title: Id
+        year:
+          type: integer
+          title: Year
+      additionalProperties: false
+      type: object
+      required:
+      - code
+      - name
+      - type
+      - points
+      - id
+      - year
+      title: RuleView
+    PartCSemesterHours:
+      properties:
+        year:
+          type: integer
+          title: Year
+        semester:
+          title: Semester
+          nullable: true
+          type: integer
+        hours:
+          type: number
+          title: Hours
+      additionalProperties: false
+      type: object
+      required:
+      - year
+      - semester
+      - hours
+      title: SemesterHours
+    PartCSrFormatCriteriaView:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          description: 응답 데이터 페이로드
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCCriteriaView'
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PartCPageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCErrorDetail'
+      type: object
+      title: SrFormat[CriteriaView]
+    PartCSrFormatImportPreview:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          description: 응답 데이터 페이로드
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCImportPreview'
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PartCPageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCErrorDetail'
+      type: object
+      title: SrFormat[ImportPreview]
+    PartCSrFormatImportResult:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          description: 응답 데이터 페이로드
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCImportResult'
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PartCPageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCErrorDetail'
+      type: object
+      title: SrFormat[ImportResult]
+    PartCSrFormatPointDeleted:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          description: 응답 데이터 페이로드
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCPointDeleted'
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PartCPageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCErrorDetail'
+      type: object
+      title: SrFormat[PointDeleted]
+    PartCSrFormatPointPage:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          description: 응답 데이터 페이로드
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCPointPage'
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PartCPageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCErrorDetail'
+      type: object
+      title: SrFormat[PointPage]
+    PartCSrFormatPointView:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          description: 응답 데이터 페이로드
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCPointView'
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PartCPageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCErrorDetail'
+      type: object
+      title: SrFormat[PointView]
+    PartCSrFormatRuleView:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          description: 응답 데이터 페이로드
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCRuleView'
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PartCPageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCErrorDetail'
+      type: object
+      title: SrFormat[RuleView]
+    PartCSrFormatSummaryPage:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          description: 응답 데이터 페이로드
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCSummaryPage'
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PartCPageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCErrorDetail'
+      type: object
+      title: SrFormat[SummaryPage]
+    PartCSrFormatVolunteerStats:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          description: 응답 데이터 페이로드
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCVolunteerStats'
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PartCPageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCErrorDetail'
+      type: object
+      title: SrFormat[VolunteerStats]
+    PartCSrFormatlistRuleView:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          title: Data
+          description: 응답 데이터 페이로드
+          nullable: true
+          items:
+            $ref: '#/components/schemas/PartCRuleView'
+          type: array
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PartCPageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCErrorDetail'
+      type: object
+      title: SrFormat[list[RuleView]]
+    PartCSrFormatlistThresholdStudent:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          title: Data
+          description: 응답 데이터 페이로드
+          nullable: true
+          items:
+            $ref: '#/components/schemas/PartCThresholdStudent'
+          type: array
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PartCPageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCErrorDetail'
+      type: object
+      title: SrFormat[list[ThresholdStudent]]
+    PartCSummaryPage:
+      properties:
+        total:
+          type: integer
+          title: Total
+        items:
+          items:
+            $ref: '#/components/schemas/PartCSummaryRow'
+          type: array
+          title: Items
+      additionalProperties: false
+      type: object
+      required:
+      - total
+      - items
+      title: SummaryPage
+    PartCSummaryRow:
+      properties:
+        student_id:
+          type: integer
+          title: Student Id
+        name:
+          type: string
+          title: Name
+        student_number:
+          type: integer
+          title: Student Number
+        cumulative_hours:
+          type: number
+          title: Cumulative Hours
+        is_satisfied:
+          type: boolean
+          title: Is Satisfied
+        hours_needed:
+          type: number
+          title: Hours Needed
+      additionalProperties: false
+      type: object
+      required:
+      - student_id
+      - name
+      - student_number
+      - cumulative_hours
+      - is_satisfied
+      - hours_needed
+      title: SummaryRow
+    PartCThresholdStudent:
+      properties:
+        student_id:
+          type: integer
+          title: Student Id
+        name:
+          type: string
+          title: Name
+        student_number:
+          type: integer
+          title: Student Number
+        grade:
+          type: integer
+          title: Grade
+        class_no:
+          type: integer
+          title: Class No
+        net_demerit:
+          type: number
+          title: Net Demerit
+        threshold_level:
+          type: integer
+          title: Threshold Level
+        last_demerit_date:
+          title: Last Demerit Date
+          nullable: true
+          type: string
+          format: date
+        homeroom_notified:
+          type: boolean
+          title: Homeroom Notified
+      additionalProperties: false
+      type: object
+      required:
+      - student_id
+      - name
+      - student_number
+      - grade
+      - class_no
+      - net_demerit
+      - threshold_level
+      - last_demerit_date
+      - homeroom_notified
+      title: ThresholdStudent
+    PartCValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+    PartCVolunteerStats:
+      properties:
+        student_id:
+          type: integer
+          title: Student Id
+        goal_hours:
+          type: number
+          title: Goal Hours
+        cumulative_hours:
+          type: number
+          title: Cumulative Hours
+        achievement_percentage:
+          type: number
+          title: Achievement Percentage
+        is_satisfied:
+          type: boolean
+          title: Is Satisfied
+        hours_needed:
+          type: number
+          title: Hours Needed
+        by_source:
+          additionalProperties:
+            type: number
+          type: object
+          title: By Source
+        by_semester:
+          items:
+            $ref: '#/components/schemas/PartCSemesterHours'
+          type: array
+          title: By Semester
+        hours_by_year:
+          additionalProperties:
+            type: number
+          type: object
+          title: Hours By Year
+        semester_assistant_hours:
+          type: number
+          title: Semester Assistant Hours
+        disciplinary_hours:
+          type: number
+          title: Disciplinary Hours
+        target_hours:
+          type: number
+          title: Target Hours
+          readOnly: true
+        fulfillment_rate:
+          type: number
+          title: Fulfillment Rate
+          readOnly: true
+        is_85h_fulfilled:
+          type: boolean
+          title: Is 85H Fulfilled
+          readOnly: true
+      additionalProperties: false
+      type: object
+      required:
+      - student_id
+      - goal_hours
+      - cumulative_hours
+      - achievement_percentage
+      - is_satisfied
+      - hours_needed
+      - by_source
+      - by_semester
+      - hours_by_year
+      - semester_assistant_hours
+      - disciplinary_hours
+      - target_hours
+      - fulfillment_rate
+      - is_85h_fulfilled
+      title: VolunteerStats
 paths:
   /auth/login:
     post:
@@ -4229,19 +5479,35 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
   /notifications/unread-count:
     get:
-      tags: *id003
-      summary: 읽지 않은 알림 개수 조회
-      description: 헤더 알림 배지용 읽지 않은 알림 건수를 조회합니다.
+      tags:
+      - Part A - Platform & Auth
+      summary: Get Unread Notification Count
+      description: '[NOTIF-COUNT] 현재 사용자의 읽지 않은 알림 개수를 조회합니다.'
       responses:
         '200':
-          description: 알림 개수 조회 성공
+          description: Successful Response
           content:
             application/json:
-              schema: *id004
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Get Unread Notification Count Api V2 Notifications Unread Count Get
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - BearerAuth: []
   /notifications/{notification_id}/read:
     patch:
       tags:
@@ -5685,7 +6951,7 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
   /volunteer/plans:
     post:
-      tags: &id007
+      tags:
       - Part C - Volunteer & Points
       summary: Create Plan
       security:
@@ -5702,10 +6968,7 @@ paths:
           content:
             application/json:
               schema:
-                allOf:
-                - &id008
-                  $ref: '#/components/schemas/SrFormatSuccess'
-                - $ref: '#/components/schemas/PartCSrFormatPlanView'
+                $ref: '#/components/schemas/PartCSrFormatPlanView'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -5714,13 +6977,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
         '429':
           $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-        '500':
-          description: 감사 로그 기록 실패 시 요청 중단 및 트랜잭션 롤백
-      description: 계정별 전체 요청 60회/분, 변경 20회/분. 조회·변경은 소유권/실제 연도별 학급 인가 및 감사 로그를 적용합니다.
     get:
       tags:
       - Part C - Volunteer & Points
@@ -5791,13 +7053,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
         '429':
           $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-        '500':
-          description: 감사 로그 기록 실패 시 요청 중단 및 트랜잭션 롤백
-      description: 계정별 전체 요청 60회/분, 변경 20회/분. 조회·변경은 소유권/실제 연도별 학급 인가 및 감사 로그를 적용합니다.
   /volunteer/plans/{plan_id}:
     get:
       tags:
@@ -5829,13 +7090,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
         '429':
           $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-        '500':
-          description: 감사 로그 기록 실패 시 요청 중단 및 트랜잭션 롤백
-      description: 계정별 전체 요청 60회/분, 변경 20회/분. 조회·변경은 소유권/실제 연도별 학급 인가 및 감사 로그를 적용합니다.
     patch:
       tags:
       - Part C - Volunteer & Points
@@ -5872,15 +7132,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
         '429':
           $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-        '409':
-          $ref: '#/components/responses/OptimisticLockConflict'
-        '500':
-          description: 감사 로그 기록 실패 시 요청 중단 및 트랜잭션 롤백
-      description: 계정별 전체 요청 60회/분, 변경 20회/분. 조회·변경은 소유권/실제 연도별 학급 인가 및 감사 로그를 적용합니다.
     delete:
       tags:
       - Part C - Volunteer & Points
@@ -5919,15 +7176,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
         '429':
           $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-        '409':
-          $ref: '#/components/responses/OptimisticLockConflict'
-        '500':
-          description: 감사 로그 기록 실패 시 요청 중단 및 트랜잭션 롤백
-      description: 계정별 전체 요청 60회/분, 변경 20회/분. 조회·변경은 소유권/실제 연도별 학급 인가 및 감사 로그를 적용합니다.
   /volunteer/plans/{plan_id}/review:
     patch:
       tags:
@@ -5965,15 +7219,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
         '429':
           $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-        '409':
-          $ref: '#/components/responses/OptimisticLockConflict'
-        '500':
-          description: 감사 로그 기록 실패 시 요청 중단 및 트랜잭션 롤백
-      description: 계정별 전체 요청 60회/분, 변경 20회/분. 조회·변경은 소유권/실제 연도별 학급 인가 및 감사 로그를 적용합니다.
   /volunteer/records:
     post:
       tags:
@@ -6002,14 +7253,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
         '429':
           $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-        '500':
-          description: 내부 오류/감사 기록 실패. COMMIT 결과 불확실 시 첨부 보존.
-      description: 'VOL-07~11 구현: DB 명칭 volunteer_id/title/applied_hours/SUBMITTED 사용. account 요청 예산은 계획서와 공유합니다.
-        조회/변경은 소유권/실제 학년도별 학급 인가 및 감사 로그를 적용합니다.'
     get:
       tags:
       - Part C - Volunteer & Points
@@ -6102,14 +7351,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
         '429':
           $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-        '500':
-          description: 내부 오류/감사 기록 실패. COMMIT 결과 불확실 시 첨부 보존.
-      description: 'VOL-07~11 구현: DB 명칭 volunteer_id/title/applied_hours/SUBMITTED 사용. account 요청 예산은 계획서와 공유합니다.
-        조회/변경은 소유권/실제 학년도별 학급 인가 및 감사 로그를 적용합니다.'
   /volunteer/records/{record_id}:
     get:
       tags:
@@ -6141,14 +7388,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
         '429':
           $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-        '500':
-          description: 내부 오류/감사 기록 실패. COMMIT 결과 불확실 시 첨부 보존.
-      description: 'VOL-07~11 구현: DB 명칭 volunteer_id/title/applied_hours/SUBMITTED 사용. account 요청 예산은 계획서와 공유합니다.
-        조회/변경은 소유권/실제 학년도별 학급 인가 및 감사 로그를 적용합니다.'
     patch:
       tags:
       - Part C - Volunteer & Points
@@ -6185,16 +7430,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
         '429':
           $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-        '409':
-          $ref: '#/components/responses/OptimisticLockConflict'
-        '500':
-          description: 내부 오류/감사 기록 실패. COMMIT 결과 불확실 시 첨부 보존.
-      description: 'VOL-07~11 구현: DB 명칭 volunteer_id/title/applied_hours/SUBMITTED 사용. account 요청 예산은 계획서와 공유합니다.
-        조회/변경은 소유권/실제 학년도별 학급 인가 및 감사 로그를 적용합니다.'
     delete:
       tags:
       - Part C - Volunteer & Points
@@ -6233,16 +7474,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
         '429':
           $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-        '409':
-          $ref: '#/components/responses/OptimisticLockConflict'
-        '500':
-          description: 내부 오류/감사 기록 실패. COMMIT 결과 불확실 시 첨부 보존.
-      description: 'VOL-07~11 구현: DB 명칭 volunteer_id/title/applied_hours/SUBMITTED 사용. account 요청 예산은 계획서와 공유합니다.
-        조회/변경은 소유권/실제 학년도별 학급 인가 및 감사 로그를 적용합니다.'
   /volunteer/records/{record_id}/download-ticket:
     post:
       tags:
@@ -6393,143 +7630,242 @@ paths:
       - BearerAuth: []
   /volunteer/records/upload-excel:
     post:
-      tags: *id007
-      summary: 1365 / NEIS 봉사 엑셀 일괄 업로드 미리보기 및 검증
-      description: 1365 나눔포털 또는 NEIS 표준 서식 엑셀 파일을 업로드하여 학번 매칭, 중복 등록 여부, 일일/학기 상한
-        위반 여부를 사전 검증하고 미리보기를 반환합니다.
+      tags:
+      - Part C - Volunteer & Points
+      summary: Preview
       requestBody:
-        required: true
         content:
           multipart/form-data:
             schema:
-              type: object
-              properties:
-                file:
-                  type: string
-                  format: binary
-                  description: 1365/NEIS 봉사 엑셀 파일 (.xlsx)
-                source_type:
-                  type: string
-                  enum:
-                  - '1365'
-                  - NEIS
-                  example: '1365'
-              required:
-              - file
-              - source_type
-      responses:
-        '200':
-          description: 엑셀 사전 검증 완료
-          content:
-            application/json:
-              schema: *id008
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
-  /volunteer/records/upload-excel/confirm:
-    post:
-      tags: *id007
-      summary: 1365 / NEIS 엑셀 검증 데이터 최종 일괄 반영
-      description: 미리보기를 통해 검증된 대량 봉사활동 데이터를 DB에 일괄 저장합니다. 대용량 건의 경우 비동기 Task ID를
-        발급합니다.
-      requestBody:
+              $ref: '#/components/schemas/PartCBodypreviewapiv2volunteerrecordsuploadexcelpost'
         required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                preview_token:
-                  type: string
-                  example: prev_vol_token_9f8e7d
-                skip_errors:
-                  type: boolean
-                  default: true
-              required:
-              - preview_token
       responses:
         '200':
-          description: 엑셀 데이터 최종 반영 완료
+          description: Successful Response
           content:
             application/json:
-              schema: *id008
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatImportPreview'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
-  /volunteer/stats/me:
-    get:
-      tags: *id007
-      summary: 학생 본인 3년 누적 85시간 게이지 및 봉사 통계 조회
-      description: 재학 3년 누적 총 승인 봉사시간, 목표(85시간) 대비 달성률(%), 잔여 시간, 학기별 이수 통계 및 인성 영역
-        환산 점수를 조회합니다.
-      responses:
-        '200':
-          description: 봉사 통계 조회 성공
-          content:
-            application/json:
-              schema: *id008
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
-  /volunteer/stats/students/{student_id}:
-    get:
-      tags: *id007
-      summary: 교사용 특정 학생 봉사 상세 통계 조회
-      description: 교사가 특정 학생의 3년 누적 봉사시간 및 상한 잔여 현황을 상세 조회합니다.
-      parameters:
-      - $ref: '#/components/parameters/StudentIdPath'
-      responses:
-        '200':
-          description: 학생 봉사 통계 조회 성공
-          content:
-            application/json:
-              schema: *id008
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - BearerAuth: []
+  /volunteer/records/upload-excel/confirm:
+    post:
+      tags:
+      - Part C - Volunteer & Points
+      summary: Confirm
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartCImportConfirm'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatImportResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - BearerAuth: []
+  /volunteer/stats/me:
+    get:
+      tags:
+      - Part C - Volunteer & Points
+      summary: My Stats
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatVolunteerStats'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      security:
+      - BearerAuth: []
+  /volunteer/stats/students/{student_id}:
+    get:
+      tags:
+      - Part C - Volunteer & Points
+      summary: Student Stats
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: student_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          maximum: 2147483647
+          minimum: 1
+          title: Student Id
+      - name: year
+        in: query
+        required: false
+        schema:
+          title: Year
+          nullable: true
+          type: integer
+          maximum: 2199
+          minimum: 2000
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatVolunteerStats'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /volunteer/stats/summary:
     get:
-      tags: *id007
-      summary: 교사/관리자 담당 학생 봉사 통계 요약표 및 85시간 미달자 조회
-      description: 담당 학급 또는 전교생의 3년 누적 봉사시간 현황표를 조회하며, 85시간 미달 학생(unmet_only=true)
-        필터링을 지원합니다.
+      tags:
+      - Part C - Volunteer & Points
+      summary: Summary
+      security:
+      - BearerAuth: []
       parameters:
-      - $ref: '#/components/parameters/GradeParam'
-      - $ref: '#/components/parameters/ClassNoParam'
+      - name: year
+        in: query
+        required: false
+        schema:
+          title: Year
+          nullable: true
+          type: integer
+          maximum: 2199
+          minimum: 2000
+      - name: grade
+        in: query
+        required: false
+        schema:
+          title: Grade
+          nullable: true
+          type: integer
+          maximum: 3
+          minimum: 1
+      - name: class_no
+        in: query
+        required: false
+        schema:
+          title: Class No
+          nullable: true
+          type: integer
+          maximum: 99
+          minimum: 1
       - name: unmet_only
         in: query
         required: false
         schema:
           type: boolean
           default: false
-      - $ref: '#/components/parameters/PageParam'
-      - $ref: '#/components/parameters/SizeParam'
+          title: Unmet Only
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 10000
+          minimum: 1
+          default: 1
+          title: Page
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Size
+      - name: sort_by
+        in: query
+        required: false
+        schema:
+          title: Sort By
+          nullable: true
+          type: string
+      - name: sort_direction
+        in: query
+        required: false
+        schema:
+          enum:
+          - asc
+          - desc
+          type: string
+          default: desc
+          title: Sort Direction
       responses:
         '200':
-          description: 봉사 통계 요약표 조회 성공
+          description: Successful Response
           content:
             application/json:
-              schema: *id008
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatSummaryPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/ForbiddenClassAccess'
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /volunteer/penalty-offset:
@@ -6568,123 +7904,116 @@ paths:
       - BearerAuth: []
   /points:
     post:
-      tags: *id007
-      summary: 학교 생활규정 기반 상벌점 부여 (교사 전용 / 벌점 10·20점 알림 트리거)
-      description: 교사(role=teacher) 전용으로 학생에게 생활규정 기반 상점 또는 벌점을 부여합니다. 관리자(admin)는 부여 불가(403 FORBIDDEN)이며, 벌점 부여 즉시 누적 벌점이 10점 또는 20점에 도달하면
-        담당 정담임/부담임에게만 자동 알림 이벤트가 생성됩니다 (admin 미수신).
+      tags:
+      - Part C - Volunteer & Points
+      summary: Create Point
+      security:
+      - BearerAuth: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                student_id:
-                  type: integer
-                  example: 101
-                rule_id:
-                  type: integer
-                  example: 21
-                type:
-                  type: string
-                  enum:
-                  - MERIT
-                  - DEMERIT
-                  example: DEMERIT
-                points:
-                  type: number
-                  example: -3.0
-                reason:
-                  type: string
-                  example: 소프트웨어 실습실 안전수칙 위반
-                occurred_at:
-                  type: string
-                  format: date
-                  example: '2026-11-16'
-                related_area:
-                  type: string
-                  default: 인성/직업의식
-              required:
-              - student_id
-              - rule_id
-              - type
-              - points
-              - occurred_at
+              $ref: '#/components/schemas/PartCPointCreate'
       responses:
         '201':
-          description: 상벌점 부여 성공
+          description: Successful Response
           content:
             application/json:
-              schema: *id008
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatPointView'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
     get:
-      tags: *id007
-      summary: 상벌점 원장 내역 페이징 조회
-      description: 상벌점 부여 내역을 조회합니다. (학생 본인, 담당 정담임/부담임(본인 학급 격리), 관리자(admin) 열람 가능)
+      tags:
+      - Part C - Volunteer & Points
+      summary: List Points
+      security:
+      - BearerAuth: []
       parameters:
-      - $ref: '#/components/parameters/StudentIdPath'
-      - $ref: '#/components/parameters/YearParam'
+      - name: student_id
+        in: query
+        required: false
+        schema:
+          title: Student Id
+          nullable: true
+          type: integer
+          maximum: 2147483647
+          exclusiveMinimum: true
+          minimum: 0
       - name: type
         in: query
         required: false
         schema:
-          type: string
+          title: Type
+          nullable: true
           enum:
           - MERIT
           - DEMERIT
-      - $ref: '#/components/parameters/PageParam'
-      - $ref: '#/components/parameters/SizeParam'
+          type: string
+      - name: year
+        in: query
+        required: false
+        schema:
+          title: Year
+          nullable: true
+          type: integer
+          maximum: 2199
+          minimum: 2000
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 10000
+          minimum: 1
+          default: 1
+          title: Page
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Size
+      - name: sort_by
+        in: query
+        required: false
+        schema:
+          title: Sort By
+          nullable: true
+          type: string
+      - name: sort_direction
+        in: query
+        required: false
+        schema:
+          enum:
+          - asc
+          - desc
+          type: string
+          default: desc
+          title: Sort Direction
       responses:
         '200':
-          description: 상벌점 내역 조회 성공
+          description: Successful Response
           content:
             application/json:
-              schema: *id008
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
-  /points/{point_id}:
-    patch:
-      tags: *id007
-      summary: 상벌점 내역 수정
-      description: 부여 교사 본인만 상벌점 점수 및 사유를 수정합니다. 단, 부여 교사가 논리 삭제(is_deleted=true)되었거나 교사 참조가 없는(teachers_id IS NULL) 경우에만 관리자(admin)로 수정 권한이 이관됩니다. 수정 이력은 merits_log에
-        영구 보존됩니다.
-      parameters:
-      - $ref: '#/components/parameters/PointIdPath'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                points:
-                  type: number
-                  example: -2.0
-                reason:
-                  type: string
-                  example: 사안 참작하여 벌점 1점 감경 조정
-                occurred_at:
-                  type: string
-                  format: date
-                  example: '2026-11-16'
-              required:
-              - points
-              - reason
-      responses:
-        '200':
-          description: 상벌점 수정 완료
-          content:
-            application/json:
-              schema: *id008
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatPointPage'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -6693,55 +8022,190 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-    delete:
-      tags: *id007
-      summary: 상벌점 내역 삭제 (Soft Delete)
-      description: 부여 교사 본인만 상벌점 레코드를 논리 삭제 처리합니다. 단, 부여 교사가 논리 삭제(is_deleted=true)되었거나 teachers_id IS NULL인 경우에만 관리자(admin)로 삭제 권한이 이관되며, merits_log에 삭제 이력을 기록합니다.
+  /points/{point_id}:
+    patch:
+      tags:
+      - Part C - Volunteer & Points
+      summary: Update Point
+      security:
+      - BearerAuth: []
       parameters:
-      - $ref: '#/components/parameters/PointIdPath'
+      - name: point_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          maximum: 2147483647
+          minimum: 1
+          title: Point Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartCPointUpdate'
       responses:
         '200':
-          description: 상벌점 삭제 완료
+          description: Successful Response
           content:
             application/json:
-              schema: *id008
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatPointView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags:
+      - Part C - Volunteer & Points
+      summary: Delete Point
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: point_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          maximum: 2147483647
+          minimum: 1
+          title: Point Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatPointDeleted'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /points/notifications/threshold:
     get:
-      tags: *id007
-      summary: 누적 벌점 10점 / 20점 임계치 초과 학생 알림 패널
-      description: 담당 정담임/부담임 전용(본인 학급 격리, admin 미수신)으로 누적 벌점 10점 또는 20점에 도달한 집중 지도 대상 학생 목록을
-        조회합니다.
+      tags:
+      - Part C - Volunteer & Points
+      summary: Thresholds
+      security:
+      - BearerAuth: []
       parameters:
       - name: level
         in: query
         required: false
         schema:
-          type: integer
           enum:
           - 10
           - 20
-      - $ref: '#/components/parameters/GradeParam'
-      - $ref: '#/components/parameters/ClassNoParam'
+          type: integer
+          default: 10
+          title: Level
+      - name: grade
+        in: query
+        required: false
+        schema:
+          title: Grade
+          nullable: true
+          type: integer
+          maximum: 3
+          minimum: 1
+      - name: class_no
+        in: query
+        required: false
+        schema:
+          title: Class No
+          nullable: true
+          type: integer
+          maximum: 99
+          minimum: 1
+      - name: year
+        in: query
+        required: false
+        schema:
+          title: Year
+          nullable: true
+          type: integer
+          maximum: 2199
+          minimum: 2000
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 10000
+          minimum: 1
+          default: 1
+          title: Page
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Size
+      - name: sort_by
+        in: query
+        required: false
+        schema:
+          title: Sort By
+          nullable: true
+          type: string
+      - name: sort_direction
+        in: query
+        required: false
+        schema:
+          enum:
+          - asc
+          - desc
+          type: string
+          default: desc
+          title: Sort Direction
       responses:
         '200':
-          description: 임계치 알림 목록 조회 성공
+          description: Successful Response
           content:
             application/json:
-              schema: *id008
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatlistThresholdStudent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/ForbiddenClassAccess'
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /admin/graduates:
@@ -7467,198 +8931,147 @@ paths:
     get:
       tags:
       - Part C - Volunteer & Points
-      summary: 봉사시간 목표 및 상한 규칙 기준 조회
-      description: 공식 봉사시간 목표(85시간) 및 일일(평일 2h/최대8h, 휴일 8h), 학기(교내도우미 20h) 상한 기준을
-        조회합니다.
+      summary: Criteria
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: year
+        in: query
+        required: false
+        schema:
+          title: Year
+          nullable: true
+          type: integer
+          maximum: 2199
+          minimum: 2000
       responses:
         '200':
-          description: 봉사 기준 조회 성공
+          description: Successful Response
           content:
             application/json:
-              schema: *id008
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
-    put:
-      tags:
-      - Part C - Volunteer & Points
-      summary: 봉사시간 목표 및 상한 규칙 설정 수정
-      description: 관리자가 봉사시간 목표치 및 상한 규정을 수정합니다.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/VolunteerConfig'
-      responses:
-        '200':
-          description: 봉사 기준 수정 완료
-          content:
-            application/json:
-              schema: *id008
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatCriteriaView'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    put:
+      tags:
+      - Part C - Volunteer & Points
+      summary: Update Criteria
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartCCriteriaUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatCriteriaView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /merit/rules:
     get:
       tags:
       - Part C - Volunteer & Points
-      summary: 생활규정 상벌점 항목 및 배점 목록 조회
-      description: 학교 생활규정에 정의된 상점 및 벌점 항목 마스터 목록(항목명, 기본 배점, 유형)을 드롭다운 선택용으로 조회합니다.
+      summary: Rules
+      security:
+      - BearerAuth: []
       parameters:
       - name: type
         in: query
         required: false
         schema:
-          type: string
+          title: Type
+          nullable: true
           enum:
           - MERIT
           - DEMERIT
-      - name: category
+          type: string
+      - name: is_active
         in: query
         required: false
         schema:
-          type: string
+          type: boolean
+          default: true
+          title: Is Active
+      - name: year
+        in: query
+        required: false
+        schema:
+          title: Year
+          nullable: true
+          type: integer
+          maximum: 2199
+          minimum: 2000
       responses:
         '200':
-          description: 생활규정 목록 조회 성공
+          description: Successful Response
           content:
             application/json:
-              schema: *id008
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatlistRuleView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
     post:
       tags:
       - Part C - Volunteer & Points
-      summary: 생활규정 상벌점 항목 추가 (관리자)
-      description: 관리자가 학교 생활인권규정 상벌점 항목(항목명, 코드, 유형, 기본 점수)을 등록하거나 수정합니다.
+      summary: Create Rule
+      security:
+      - BearerAuth: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                rule_code:
-                  type: string
-                  example: MR-15
-                category:
-                  type: string
-                  example: 기본생활습관
-                name:
-                  type: string
-                  example: 모범 기숙사 생활 실천
-                type:
-                  type: string
-                  enum:
-                  - MERIT
-                  - DEMERIT
-                  example: MERIT
-                default_points:
-                  type: number
-                  example: 2.0
-                is_active:
-                  type: boolean
-                  default: true
-              required:
-              - rule_code
-              - category
-              - name
-              - type
-              - default_points
+              $ref: '#/components/schemas/PartCRuleCreate'
       responses:
         '201':
-          description: 생활규정 항목 등록 완료
-          content:
-            application/json:
-              schema: *id008
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
-  /merit/rules/{id}:
-    delete:
-      tags:
-      - Part C - Volunteer & Points
-      summary: 생활규정 상벌점 항목 삭제 (관리자)
-      description: 관리자가 특정 생활규정 항목을 비활성화(Soft Delete)합니다.
-      parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: integer
-        description: 생활규정 항목 ID
-      responses:
-        '200':
-          description: 항목 비활성화 완료
-          content:
-            application/json:
-              schema: *id008
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
-    put:
-      tags:
-      - Part C - Volunteer & Points
-      summary: 생활규정 상벌점 항목 수정 (관리자)
-      description: 관리자가 기존 생활규정 상벌점 항목의 명칭, 배점, 유형을 수정합니다.
-      parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: integer
-        description: 생활규정 항목 ID
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                name:
-                  type: string
-                  example: 실습실 안전수칙 위반
-                type:
-                  type: string
-                  enum:
-                  - MERIT
-                  - DEMERIT
-                  example: DEMERIT
-                points:
-                  type: number
-                  example: -3.0
-                description:
-                  type: string
-                  example: 실습실 보호장구 미착용 등
-                is_active:
-                  type: boolean
-                  example: true
-      responses:
-        '200':
-          description: 규칙 수정 완료
+          description: Successful Response
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SrFormatSuccess'
+                $ref: '#/components/schemas/PartCSrFormatRuleView'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -7667,6 +9080,89 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /merit/rules/{rule_id}:
+    put:
+      tags:
+      - Part C - Volunteer & Points
+      summary: Update Rule
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: rule_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          maximum: 2147483647
+          minimum: 1
+          title: Rule Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartCRuleUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatRuleView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags:
+      - Part C - Volunteer & Points
+      summary: Delete Rule
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: rule_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          maximum: 2147483647
+          minimum: 1
+          title: Rule Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartCSrFormatRuleView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /submissions/{submission_id}/approve:
