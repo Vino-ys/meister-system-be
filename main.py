@@ -18,6 +18,7 @@ from core.database import close_pools, get_db, get_redis, init_pools
 from core.exceptions import AppException, ErrorCode
 from core.middleware import RequestIdLogFilter, register_exception_handlers, register_middlewares
 from routers import auth_router, system_router, uploads_router
+from routers.volunteer_awards import volunteer_awards_router
 from schemas.common import SrFormat, now_kst_iso
 
 # isort: split
@@ -115,3 +116,6 @@ app.include_router(system_router, prefix="/api/v2")
 app.include_router(routers.volunteer_plans_router, prefix="/api/v2")
 
 app.include_router(routers.volunteer_records_router, prefix="/api/v2")
+
+app.include_router(volunteer_awards_router, prefix="/api/v2")
+
