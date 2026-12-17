@@ -15,7 +15,14 @@ def validate_plan_hours(
     has_no_classes: bool,
     special_reason: str | None,
     category: str,
+    limits: dict | None = None,
 ) -> None:
+    limits = limits or {
+        "holiday_daily_cap_hours": Decimal(8),
+        "weekday_max_special_cap_hours": Decimal(8),
+        "weekday_daily_cap_hours": Decimal(2),
+        "assistant_semester_cap_hours": Decimal(20),
+    }
     if not hours.is_finite() or hours <= 0 or hours % Decimal("0.5") != 0:
         raise AppException(ErrorCode.VALIDATION_ERROR)
     days = (end_date - start_date).days + 1
@@ -27,8 +34,12 @@ def validate_plan_hours(
     for offset in range(days):
         day = start_date + timedelta(days=offset)
         exception = is_holiday or has_no_classes or bool(special_reason and special_reason.strip())
-        capacity += Decimal(8) if day.weekday() >= 5 or exception else Decimal(2)
+        capacity += (
+            limits["holiday_daily_cap_hours"]
+            if day.weekday() >= 5 or is_holiday
+            else (limits["weekday_max_special_cap_hours"] if exception else limits["weekday_daily_cap_hours"])
+        )
     if hours > capacity:
         raise AppException(ErrorCode.VOLUNTEER_DAILY_LIMIT_EXCEEDED)
-    if category == "ASSISTANT" and hours > Decimal(20):
+    if category == "ASSISTANT" and hours > limits["assistant_semester_cap_hours"]:
         raise AppException(ErrorCode.VOLUNTEER_ASSISTANT_SEMESTER_LIMIT_EXCEEDED)

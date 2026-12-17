@@ -8,6 +8,7 @@ from asyncmy.cursors import DictCursor
 
 from core.authorization import Actor, require_roles
 from core.exceptions import AppException, ErrorCode
+from services.volunteer_criteria import read_limits
 from services.volunteer_validation import validate_plan_hours
 
 
@@ -18,6 +19,7 @@ def semester_for(day: date, school_year: int) -> int:
 
 
 async def validate_record_budget(conn: Any, row: dict, *, exclude_id: int = 0) -> None:
+    limits = await read_limits(conn, row.get("year_id"))
     validate_plan_hours(
         start_date=row["activity_date"],
         end_date=row["activity_date"],
@@ -26,6 +28,7 @@ async def validate_record_budget(conn: Any, row: dict, *, exclude_id: int = 0) -
         has_no_classes=row["has_no_classes"],
         special_reason=row.get("special_reason"),
         category=row["category"],
+        limits=limits,
     )
     async with conn.cursor(cursor=DictCursor) as cur:
         await cur.execute(
@@ -43,7 +46,12 @@ async def validate_record_budget(conn: Any, row: dict, *, exclude_id: int = 0) -
             or row["has_no_classes"]
             or bool((row.get("special_reason") or "").strip())
         )
-        if daily + row["applied_hours"] > (Decimal(8) if exceptional else Decimal(2)):
+        cap = (
+            limits["holiday_daily_cap_hours"]
+            if row["activity_date"].weekday() >= 5 or row["is_holiday"]
+            else (limits["weekday_max_special_cap_hours"] if exceptional else limits["weekday_daily_cap_hours"])
+        )
+        if daily + row["applied_hours"] > cap:
             raise AppException(ErrorCode.VOLUNTEER_DAILY_LIMIT_EXCEEDED)
         if row["category"] == "ASSISTANT":
             await cur.execute(
@@ -55,7 +63,10 @@ async def validate_record_budget(conn: Any, row: dict, *, exclude_id: int = 0) -
                    AND status IN ('SUBMITTED', 'APPROVED')""",
                 (row["student_id"], row["year_id"], row["semester"], exclude_id),
             )
-            if Decimal(str((await cur.fetchone())["hours"])) + row["applied_hours"] > Decimal(20):
+            if (
+                Decimal(str((await cur.fetchone())["hours"])) + row["applied_hours"]
+                > limits["assistant_semester_cap_hours"]
+            ):
                 raise AppException(ErrorCode.VOLUNTEER_ASSISTANT_SEMESTER_LIMIT_EXCEEDED)
 
 

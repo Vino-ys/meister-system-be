@@ -22,6 +22,7 @@ from services.volunteer_access import (
     precheck_reader,
 )
 from services.volunteer_audit import audit_plan as _audit
+from services.volunteer_criteria import read_limits
 from services.volunteer_db import PlanDatabase, PlanTransactionOutcome
 from services.volunteer_db import plan_transaction as _transaction
 from services.volunteer_uploads import discard_plan_attachment, save_plan_attachment
@@ -65,7 +66,7 @@ def _view(row: dict) -> PlanView:
     )
 
 
-def _validate(row: dict) -> None:
+def _validate(row: dict, limits: dict | None = None) -> None:
     validate_plan_hours(
         start_date=row["start_date"],
         end_date=row["end_date"],
@@ -74,6 +75,7 @@ def _validate(row: dict) -> None:
         has_no_classes=bool(row["has_no_classes"]),
         special_reason=row.get("special_reason"),
         category=row["category"],
+        limits=limits,
     )
 
 
@@ -145,6 +147,7 @@ async def create_plan(
             outcome = PlanTransactionOutcome()
             async with _transaction(conn, outcome):
                 year = await _active_year(conn, expected_year["year_id"])
+                _validate(payload.model_dump(), await read_limits(conn, year["year_id"]))
                 await lock_actor(conn, actor)
                 await _eligible_student(conn, actor.student_id, year["year_id"])
                 async with conn.cursor(cursor=DictCursor) as cur:
@@ -271,7 +274,8 @@ async def mutate_plan(
         if review is not None:
             if row["status"] != "SUBMITTED":
                 raise AppException(ErrorCode.VALIDATION_ERROR, "대기 중인 계획서만 심사할 수 있습니다.")
-            _validate(row)
+            if review.status == "APPROVED":
+                _validate(row, await read_limits(conn, row["year_id"]))
         elif row["status"] not in {"SUBMITTED", "REJECTED"}:
             raise AppException(ErrorCode.CONFLICT if delete else ErrorCode.VALIDATION_ERROR)
         before = {"status": row["status"], "version": row["version"]}
@@ -301,7 +305,7 @@ async def mutate_plan(
                 if update is None:
                     raise AppException(ErrorCode.VALIDATION_ERROR)
                 row.update(update.model_dump(exclude_unset=True, exclude={"version"}))
-                _validate(row)
+                _validate(row, await read_limits(conn, row["year_id"]))
                 await cur.execute(
                     """UPDATE volunteer_plans SET title = %s, organization = %s, estimated_hours = %s,
                        plan_content = %s, status = 'SUBMITTED', reviewer_id = NULL, review_comment = NULL,

@@ -32,7 +32,7 @@ class PlanGuardRoute(APIRoute):
                     actor = await get_current_user(request=request, credentials=credentials, conn=conn, redis=redis)
                 request.state.volunteer_actor = actor
                 await check_rate_limit(redis, f"rl:volunteer:requests:{actor.uuid}", limit=60, window_seconds=60)
-                if request.method in {"POST", "PATCH", "DELETE"}:
+                if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
                     await check_rate_limit(redis, f"rl:volunteer:writes:{actor.uuid}", limit=20, window_seconds=60)
             length = request.headers.get("content-length")
             if length is not None:

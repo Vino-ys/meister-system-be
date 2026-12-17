@@ -553,6 +553,9 @@ class FakeCursor:
         self.rowcount = 0
         self._results = []
 
+        if "FROM VOLUNTEER_CRITERIA" in norm_upper:
+            return
+
         # system_audit_logs INSERT
         if "INSERT INTO SYSTEM_AUDIT_LOGS" in norm_upper:
             next_id = len(db.system_audit_logs) + 1
