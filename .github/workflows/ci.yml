@@ -67,6 +67,9 @@ jobs:
             --include 'routers/volunteer*.py' \
             --include 'services/volunteer*.py' \
             --include 'schemas/volunteer*.py' \
+            --include 'routers/notifications.py' \
+            --include 'services/notifications.py' \
+            --include 'schemas/notifications.py' \
             --error --strict --metrics=off --disable-version-check \
             --json --output part-c-semgrep.json .
       - name: Attach Part C SAST results

@@ -209,9 +209,120 @@ async def test_mysql_records_budget_race_scope_version_and_audit(monkeypatch, tm
             assert (await service.list_records(first, teacher, PaginationParams(), student_id=students[0])).total == 11
             deleted = await service.mutate_record(first, student, record.volunteer_id, version=2, delete=True)
             assert deleted.version == 3
+            await assert_awards_flow(database, first, student, other, teacher, redis, files, year_id)
         finally:
             for file in files:
                 await file.close()
             async with first.cursor() as cur:
                 await cur.execute("DROP TRIGGER IF EXISTS partc_record_audit_failure")
     await raw.aclose()
+
+
+async def assert_awards_flow(database, conn, student, other, teacher, redis, files, year_id):
+    from decimal import Decimal
+
+    from schemas.volunteer_actions import PenaltyCreate, RecordBatchGrant, RecordReview
+    from services import volunteer_awards as awards
+    from services.calculator import calculate_cumulative_certification
+
+    upload = UploadFile(io.BytesIO(b"safe confirmation"), filename="review.txt")
+    files.append(upload)
+    payload = RecordCreate(
+        title="Test approval",
+        location_type="OUTSCHOOL",
+        category="GENERAL",
+        organization="Test Org",
+        activity_date="2031-04-01",
+        applied_hours=Decimal(8),
+        is_holiday=True,
+        activity_content="Test activity",
+        confirmation_number="test-confirmation",
+        file=upload,
+    )
+    pending = await service.create_record(database, student, payload, redis)
+    with pytest.raises(AppException) as unverified:
+        await awards.review_record(
+            conn, teacher, pending.volunteer_id, RecordReview(status="APPROVED", version=1, approved_hours=Decimal(8))
+        )
+    assert unverified.value.error_code == ErrorCode.VOLUNTEER_DAILY_LIMIT_EXCEEDED
+    async with conn.cursor() as cur:
+        await cur.execute("SET @partc_record_fail=1")
+    with pytest.raises(AppException):
+        await awards.review_record(
+            conn,
+            teacher,
+            pending.volunteer_id,
+            RecordReview(status="APPROVED", version=1, approved_hours=Decimal(8), verified_is_holiday=True),
+        )
+    async with conn.cursor() as cur:
+        await cur.execute("SET @partc_record_fail=0")
+        await cur.execute(
+            "SELECT COUNT(*) FROM notifications WHERE target_type='VOLUNTEER_RECORD' AND target_id=%s",
+            (str(pending.volunteer_id),),
+        )
+        assert (await cur.fetchone())[0] == 0
+    assert (await service.get_record(conn, student, pending.volunteer_id)).status == "SUBMITTED"
+    approved = await awards.review_record(
+        conn,
+        teacher,
+        pending.volunteer_id,
+        RecordReview(status="APPROVED", version=1, approved_hours=Decimal(8), verified_is_holiday=True),
+    )
+    assert approved.student_cumulative_hours == Decimal(28)
+    async with conn.cursor() as cur:
+        await cur.execute("UPDATE students SET is_deleted=FALSE WHERE student_id=%s", (other.student_id,))
+    from services import notifications
+
+    own_notes = await notifications.list_notifications(conn, student, PaginationParams(), category="VOLUNTEER")
+    assert own_notes.total == 1 and own_notes.items[0].target_id == str(pending.volunteer_id)
+    assert (await notifications.list_notifications(conn, other, PaginationParams())).total == 0
+    with pytest.raises(AppException) as other_recipient:
+        await notifications.mark_notification(conn, other, own_notes.items[0].notification_id)
+    assert other_recipient.value.error_code == ErrorCode.NOT_FOUND
+    assert (await notifications.mark_notification(conn, student, own_notes.items[0].notification_id)).is_read
+    batch = RecordBatchGrant(
+        student_ids=[student.student_id, other.student_id],
+        title="Test grant",
+        category="GENERAL",
+        organization="School",
+        activity_date="2031-04-02",
+        approved_hours=Decimal(1),
+        activity_content="Test",
+    )
+    granted = await awards.grant_records(conn, teacher, batch.student_ids, batch)
+    assert len(granted) == 2 and all(r.status == "APPROVED" for r in granted)
+    penalty = await awards.register_disciplinary(
+        conn,
+        teacher,
+        PenaltyCreate(
+            student_id=student.student_id,
+            volunteer_hours=Decimal(5),
+            activity_date="2031-04-01",
+            reason="Test disciplinary completion",
+        ),
+    )
+    assert penalty.is_disciplinary and not penalty.is_counted_as_volunteer
+    assert (await notifications.mark_all(conn, student)).updated_count == 2
+    assert (await notifications.list_notifications(conn, other, PaginationParams(), unread_only=True)).total == 1
+    total = calculate_cumulative_certification(
+        [], [], [], [approved.model_dump(exclude={"student_cumulative_hours"}), penalty.model_dump()]
+    )
+    assert Decimal(str(total["cumulativeVolunteerHours"])) == Decimal(8)
+    async with conn.cursor() as cur:
+        await cur.execute("UPDATE academic_years SET status='CLOSED',is_activated=FALSE WHERE year_id=%s", (year_id,))
+    try:
+        assert (await service.get_record(conn, teacher, pending.volunteer_id)).volunteer_id == pending.volunteer_id
+        assert (await service.list_records(conn, teacher, PaginationParams(), year=2031)).total > 0
+        with pytest.raises(AppException) as closed:
+            await awards.review_record(
+                conn,
+                teacher,
+                pending.volunteer_id,
+                RecordReview(status="APPROVED", version=2, approved_hours=Decimal(8), verified_is_holiday=True),
+            )
+        assert closed.value.error_code == ErrorCode.INACTIVE_YEAR
+    finally:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "UPDATE academic_years SET status='ACTIVE',is_activated=TRUE WHERE year_id=%s", (year_id,)
+            )
