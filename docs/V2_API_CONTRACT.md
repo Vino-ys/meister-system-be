@@ -4166,42 +4166,46 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
 
 ## 7. 파트 C 해야 할 일 목록 (TODO / 구현 체크리스트)
 
-- [ ] **C-1. 신규 봉사시간 데이터베이스 스키마 생성 및 마이그레이션**:
-  - [ ] `volunteer_plans` (비포털 사전 계획서) 테이블 DDL 실행 및 인덱스 설정
-  - [ ] `volunteer_records` (봉사 실적 원장) 테이블 DDL 실행 및 인덱스 설정
+- [x] **C-1. 신규 봉사시간 데이터베이스 스키마 생성 및 마이그레이션**:
+  - [x] `volunteer_plans` (비포털 사전 계획서) 테이블 DDL 실행 및 인덱스 설정
+  - [x] `volunteer_records` (봉사 실적 원장) 테이블 DDL 실행 및 인덱스 설정
 - [x] **C-2. 비포털 사전 계획서 라이프사이클 엔진 구현**:
   - [x] 계획서 제출(`POST /plans`), 대기·반려 건 수정/취소(`PATCH`, `DELETE`) 구현
   - [x] 교사 계획서 심사(`PATCH /plans/{id}/review`) 및 낙관적 락 가드 구현
-- [ ] **C-3. 비즈니스 상한 검증 엔진 (`VolunteerValidator`) 구축**:
-  - [ ] 평일 기본 2시간 초과 시 `special_reason` 또는 `has_no_classes=true` 필수 검증
-  - [ ] 휴일 8시간 초과 차단 검증
-  - [ ] 교내 도우미 봉사 학기당 20시간 상한 검증
-- [ ] **C-4. 봉사 사후 확인서 심사 및 교사 직접/단체 부여 모듈 구현**:
-  - [ ] 사후 확인서 제출(`POST /records`) 및 사전 승인된 계획서 바인딩 검증
-  - [ ] 교사 확인서 시간 조정 및 승인(`review`) 라우터 구현
-  - [ ] 교사 직접 부여(`grant`) 및 다중 일괄 부여(`batch-grant`) API 구현
-- [ ] **C-5. 1365 및 NEIS Excel 일괄 파싱 및 검증 엔진 개발**:
-  - [ ] 엑셀 파일 파서 및 행별 학번/상한 검증 미리보기(`upload-excel`) 구현
-  - [ ] 검증된 대용량 데이터 일괄 INSERT(`upload-excel/confirm`) 트랜잭션 구현
-- [ ] **C-6. 학생 3년 누적 85시간 게이지 및 통계 쿼리 구현**:
-  - [ ] `GET /api/v2/volunteer/stats/me` 3년 합산 및 달성률 산출 쿼리 최적화
-  - [ ] 교사용 요약표 및 85시간 미달 필터링 API 개발
+- [x] **C-3. 비즈니스 상한 검증 엔진 (`VolunteerValidator`) 구축**:
+  - [x] 평일 기본 2시간 초과 시 `special_reason` 또는 `has_no_classes=true` 필수 검증
+  - [x] 휴일 8시간 초과 차단 검증
+  - [x] 교내 도우미 봉사 학기당 20시간 상한 검증
+- [x] **C-4. 봉사 사후 확인서 심사 및 교사 직접/단체 부여 모듈 구현**:
+  - [x] 사후 확인서 제출(`POST /records`) 및 사전 승인된 계획서 바인딩 검증
+  - [x] 교사 확인서 시간 조정 및 승인(`review`) 라우터 구현
+  - [x] 교사 직접 부여(`grant`) 및 다중 일괄 부여(`batch-grant`) API 구현
+- [x] **C-5. 1365 및 NEIS Excel 일괄 파싱 및 검증 엔진 개발**:
+  - [x] 표준 교환 템플릿의 불변 UID/상한 검증 미리보기 구현 (공급자 원시 파일 임의 추측 매핑 제외)
+  - [x] 검증된 대용량 데이터 일괄 INSERT(`upload-excel/confirm`) 트랜잭션 구현
+- [x] **C-6. 학생 3년 누적 85시간 게이지 및 통계 쿼리 구현**:
+  - [x] `GET /api/v2/volunteer/stats/me` 3년 합산 및 달성률 산출 쿼리 최적화
+  - [x] 교사용 요약표 및 85시간 미달 필터링 API 개발
 - [ ] **C-7. 징계(선도) 봉사의 영구 격리 로직 적용**:
-  - [ ] 징계(선도) 봉사 등록 시 `is_counted_as_volunteer=FALSE` 강제 적용 (`PNT-06` 벌점 상쇄 기능 제거)
-  - [ ] 졸업 85시간 합산 쿼리 및 인증제 점수 산출 쿼리에서 원천 배제 검증 테스트 작성
-- [ ] **C-8. 학교 생활규정 상벌점 마스터 연동 및 자동 점수화**:
-  - [ ] `merit_rules` 마스터 CRUD 및 코드 기반 점수 자동 매핑 구현
-  - [ ] `occurred_at NOT NULL` 검증 및 부호 일치(`INVALID_POINT_SIGN`) 가드 구현
-  - [ ] 상벌점 등록 교사 전용(admin 제외), 수정/삭제 본인 전용 및 삭제 교사 건 admin 이관 로직 구현
+  - [x] 징계(선도) 봉사 등록 시 `is_counted_as_volunteer=FALSE` 강제 적용 (`PNT-06` 벌점 상쇄 기능 제거)
+  - [x] 졸업 85시간 합산 및 calculator 함수에서 징계 원천 배제 검증
+  - [ ] STU-01/02 종합 인증 HTTP 연동: Part B 공통 라우터 미등록으로 대기
+- [x] **C-8. 학교 생활규정 상벌점 마스터 연동 및 자동 점수화**:
+  - [x] `merit_rules` 마스터 CRUD 및 코드 기반 점수 자동 매핑 구현
+  - [x] `occurred_at NOT NULL` 검증 및 부호 일치(`INVALID_POINT_SIGN`) 가드 구현
+  - [x] 상벌점 등록 교사 전용(admin 제외), 수정/삭제 본인 전용 및 삭제 교사 건 admin 이관 로직 구현
 - [ ] **C-9. 벌점 10점/20점 단계별 임계치 알림 엔진 구축**:
-  - [ ] 벌점 등록 시 누적 벌점 재계산 및 10/20점 도달 판정 트리거
-  - [ ] 담당 정담임/부담임 전용 시스템 알림 생성 및 SSE 이벤트 발행 (`admin` 제외)
-  - [ ] `GET /api/v2/points/notifications/threshold` 전용 패널 API 구현
-- [ ] **C-10. 공통 알림 센터 (Notification Center) API 구현**:
-  - [ ] 알림 목록, 미확인 카운트, 읽음 처리, 전체 읽음 처리 API 구현
+  - [x] 벌점 등록 시 누적 벌점 재계산 및 10/20점 도달 판정 트리거
+  - [x] 담당 정담임/부담임 및 위임 교사 시스템 알림 DB 생성 (`admin` 제외)
+  - [ ] 실시간 SSE 전달: TASK-04 게이트웨이 미등록. Part D 공통 기능 연동 필요
+  - [x] `GET /api/v2/points/notifications/threshold` 전용 패널 API 구현
+- [x] **C-10. 공통 알림 센터 (Notification Center) API 구현**:
+  - [x] 알림 목록, 미확인 카운트, 읽음 처리, 전체 읽음 처리 API 구현
 
 
 ---
+
+> 이 체크리스트는 API 개수와 팀 공통 기능 연동을 구분한다. 실제 검증·미완료 인수 항목은 `docs/plans/part-c-acceptance-status.md`를 따른다.
 
 # 파트 D — 학적/진급 · NEIS · 비동기 배치 · 통계 · AI (Admin Ops & AI)
 
