@@ -38,14 +38,15 @@
 
 `core/storage.py`는 모든 정상 XLSX를 `.tmp` 확장자 때문에 openpyxl이 거부하던 공통 업로드 장애를 최소 수정했다. 동일한 서버 생성 UUID 임시 파일을 바이너리 스트림으로 넘기는 변경이며, 확장자/매직바이트/50MB/Zip Bomb/워크북/경로 검증을 생략하지 않는다. 별도 코어 커밋과 전용 회귀 테스트를 분리했다. 다른 core 파일은 변경하지 않았다.
 
-CodeQL `py/path-injection` 신규1건은 `core/storage.py:426`의 `tmp_path.open("rb")`다. 추적은 uploads의 category → storage의 clean_category → target_dir → resolved_dir → UUID tmp_path → open이다. 다음 근거로 **수동 검토상 오탐으로 판단**하며 스캐너 경고 자체는 숨기거나 억제하지 않았다.
+### 2026-12-18 재점검 정정 — 후속 로컬 수정, 검사 보류
 
-1. 라우터 및 스토리지가 카테고리 화이트리스트를 검사한다. `.strip()` 후 정확한 `ALLOWED_CATEGORIES` 멤버만 허용한다.
-2. target_dir의 심볼릭 링크·resolve/is_relative_to 저장소 경계를 확인한다.
-3. 임시 파일명은 클라이언트 이름이 아닌 서버 `uuid4().hex + '.tmp'`다. 새 읽기는 직전 코어 스트리밍 쓰기가 생성한 같은 파일을 검증한다.
-4. `../../official.xlsx` 파일명은 UUID로 저장되고, `../../outside`·`/tmp`·`volunteer_records/../../outside` 카테고리는 거부되는 회귀가 통과했다.
+기존 `core/storage.py:426`의 `tmp_path.open("rb")` 경고를 단순 오탐으로 확정했던 판단을 정정한다. 원격 category/filename 경로순회는 화이트리스트/UUID로 차단하지만, 임시 파일을 교체할 수 있는 파일시스템 쓰기 권한이 있는 주체가 작성 핸들 종료 후 경로를 바꾸면 검증기가 다른 파일을 읽는 조건이 재현됐다. 이것은 인증된 원격 업로드만으로 재현됐다는 의미가 아니다.
 
-CodeQL CLI2.27.6/python-queries1.9.2의 security-extended를 사용했다. 최신 develop 기준 SARIF와 rule/file/line hash/column fingerprint로 비교해 기존13건의 위치 이동과 신규1건을 구분했다. 기존13건은 core/storage6, core/email4, core/audit1, routers/system2다. 신규 Part C 도메인 운영 파일의 CodeQL 탐지는0건이다. 기존 Semgrep6건은 main.py/bootstrap_admin.py 설정이다. 기존 경고는 해결했다고 주장하지 않는다.
+후속 로컬 구현은 임시 파일을 `x+b`로 배타 생성하고, 같은 핸들로 flush/seek/워크북·Zip 검증을 수행한다. 게시 전 원래 핸들의 dev/inode와 경로 대상의 dev/inode를 비교하고 핸들은 rename까지 유지한다. 생성 실패 시 기존 파일을 삭제하지 않으며, 본 요청이 만든 임시 파일은 dangling symlink도 정리한다. 재열기, symlink/일반 파일/dangling 교체, UUID 충돌 보존, 검증 실패 핸들 정리 재현 코드를 추가했다.
+
+이 수정은 업로드 디렉터리를 신뢰할 수 있는 서비스 계정만 쓰는 운영 경계를 전제로 한다. 파일 식별자 확인과 rename 사이에도 임의로 디렉터리를 변경할 수 있는 동일 권한 악성 프로세스까지 완전 격리한다고 주장하지 않는다. Windows에서 열린 핸들 rename의 호환성은 확인하지 않았다.
+
+사용자의 최신 요청에 따라 **추가 검사와 테스트 실행 및 자동 CI를 유발하는 Push를 보류**한다. 위 표와 기존 SARIF는 이전 구현의 검증 기록이며 이번 후속 로컬 수정의 통과 결과가 아니다. 재검사 없이 CodeQL 경고가 사라졌다고 주장하지 않는다. 이전에 수행한 교체 재현/표적 테스트 기록과 최종 보류 상태는 `docs/security/part-c-codeql-followup.md`를 참조한다.
 
 ## 계약·배포 및 검증 범위
 
