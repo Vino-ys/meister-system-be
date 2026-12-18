@@ -362,8 +362,10 @@ async def save_upload_file(
     utf8_valid = ext == ".txt"
     cp949_valid = ext == ".txt"
 
+    created = False
     try:
-        out_fp = await asyncio.to_thread(open, tmp_path, "wb")
+        out_fp = await asyncio.to_thread(open, tmp_path, "x+b")
+        created = True
         try:
             while True:
                 chunk = await file.read(CHUNK_SIZE_BYTES)
@@ -398,44 +400,49 @@ async def save_upload_file(
                         raise AppException(ErrorCode.INVALID_FILE_TYPE)
 
                 await asyncio.to_thread(out_fp.write, chunk)
-        finally:
-            await asyncio.to_thread(out_fp.close)
+            if total_bytes == 0:
+                raise AppException(ErrorCode.INVALID_FILE_TYPE, "빈 파일(0바이트)은 업로드할 수 없습니다.")
 
-        if total_bytes == 0:
-            raise AppException(ErrorCode.INVALID_FILE_TYPE, "빈 파일(0바이트)은 업로드할 수 없습니다.")
-
-        if not first_chunk_checked and not validate_magic_bytes(bytes(header_buffer), ext):
-            raise AppException(ErrorCode.INVALID_FILE_TYPE)
-
-        if ext == ".txt":
-            if utf8_valid and utf8_decoder is not None:
-                try:
-                    utf8_decoder.decode(b"", final=True)
-                except UnicodeDecodeError:
-                    utf8_valid = False
-            if cp949_valid and cp949_decoder is not None:
-                try:
-                    cp949_decoder.decode(b"", final=True)
-                except UnicodeDecodeError:
-                    cp949_valid = False
-            if not utf8_valid and not cp949_valid:
+            if not first_chunk_checked and not validate_magic_bytes(bytes(header_buffer), ext):
                 raise AppException(ErrorCode.INVALID_FILE_TYPE)
 
-        if ext == ".xlsx":
-            # openpyxl은 경로의 .tmp 확장자를 거부합니다. 같은 임시 파일을 스트림으로 검증합니다.
-            with tmp_path.open("rb") as workbook_stream:
-                await asyncio.to_thread(validate_xlsx_workbook_limits, workbook_stream)
-        elif ext in (".zip", ".docx", ".pptx", ".hwpx"):
-            await asyncio.to_thread(validate_zip_bomb, tmp_path)
+            if ext == ".txt":
+                if utf8_valid and utf8_decoder is not None:
+                    try:
+                        utf8_decoder.decode(b"", final=True)
+                    except UnicodeDecodeError:
+                        utf8_valid = False
+                if cp949_valid and cp949_decoder is not None:
+                    try:
+                        cp949_decoder.decode(b"", final=True)
+                    except UnicodeDecodeError:
+                        cp949_valid = False
+                if not utf8_valid and not cp949_valid:
+                    raise AppException(ErrorCode.INVALID_FILE_TYPE)
 
-        _assert_no_symlinks_under_root(upload_root, tmp_path)
-        _assert_no_symlinks_under_root(upload_root, final_path)
-        if not final_path.resolve().is_relative_to(upload_root):
-            raise AppException(ErrorCode.VALIDATION_ERROR, "저장소 경계 검증 실패")
+            await asyncio.to_thread(out_fp.flush)
+            if ext == ".xlsx":
+                # 경로로 다시 열지 않고 작성한 동일 파일 핸들을 검증합니다.
+                await asyncio.to_thread(out_fp.seek, 0)
+                await asyncio.to_thread(validate_xlsx_workbook_limits, out_fp)
+            elif ext in (".zip", ".docx", ".pptx", ".hwpx"):
+                await asyncio.to_thread(out_fp.seek, 0)
+                await asyncio.to_thread(validate_zip_bomb, out_fp)
 
-        await asyncio.to_thread(os.replace, tmp_path, final_path)
+            _assert_no_symlinks_under_root(upload_root, tmp_path)
+            _assert_no_symlinks_under_root(upload_root, final_path)
+            if not final_path.resolve().is_relative_to(upload_root):
+                raise AppException(ErrorCode.VALIDATION_ERROR, "저장소 경계 검증 실패")
+
+            written = os.fstat(out_fp.fileno())
+            candidate = tmp_path.stat(follow_symlinks=False)
+            if (written.st_dev, written.st_ino) != (candidate.st_dev, candidate.st_ino):
+                raise AppException(ErrorCode.VALIDATION_ERROR, "임시 파일이 변경되었습니다.")
+            await asyncio.to_thread(os.replace, tmp_path, final_path)
+        finally:
+            await asyncio.to_thread(out_fp.close)
     finally:
-        if tmp_path.exists():
+        if created and (tmp_path.exists() or tmp_path.is_symlink()):
             try:
                 await asyncio.to_thread(tmp_path.unlink)
             except OSError:
