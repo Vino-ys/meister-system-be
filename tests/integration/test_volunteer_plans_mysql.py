@@ -52,6 +52,8 @@ async def test_mysql_plan_lifecycle_scope_concurrency_and_audit_rollback(redis_w
     first = await asyncmy.connect(**cfg, autocommit=True)
     second = await asyncmy.connect(**cfg, autocommit=True)
     uuids = [str(uuid4()) for _ in range(3)]
+    students = []
+    year_id = teacher_id = None
     try:
         async with first.cursor(cursor=DictCursor) as cur:
             await cur.execute("SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED")
@@ -63,7 +65,6 @@ async def test_mysql_plan_lifecycle_scope_concurrency_and_audit_rollback(redis_w
                     "INSERT INTO users (uuid, id, password, role, must_change_password) VALUES (%s, %s, %s, %s, FALSE)",
                     (uid, uid, "unused-test-password-hash", role),
                 )
-            students = []
             for uid, class_no in zip(uuids[:2], [1, 2]):
                 await cur.execute(
                     "INSERT INTO students (uuid, student_uid, admission_year, name, email) VALUES (%s, %s, 2025, %s, %s)",
@@ -211,8 +212,26 @@ async def test_mysql_plan_lifecycle_scope_concurrency_and_audit_rollback(redis_w
         if redis_file:
             await assert_upload_lifetime(first, cfg, student, payload, year_id, redis_file, monkeypatch, tmp_path)
     finally:
-        first.close()
-        second.close()
+        # 같은 격리 DB에서 반복 실행해도 이전 fixture가 목록/연도 제약에 섞이지 않게 합니다.
+        try:
+            async with database() as cleanup, cleanup.cursor() as cur:
+                await cur.execute("DROP TRIGGER IF EXISTS partc_audit_failure")
+                for sid in students:
+                    await cur.execute("DELETE FROM volunteer_records WHERE student_id=%s", (sid,))
+                    await cur.execute("DELETE FROM volunteer_plans WHERE student_id=%s", (sid,))
+                    await cur.execute("DELETE FROM student_academic_records WHERE student_id=%s", (sid,))
+                    await cur.execute("DELETE FROM students WHERE student_id=%s", (sid,))
+                if teacher_id is not None:
+                    await cur.execute("DELETE FROM teacher_yearly_assignments WHERE teacher_id=%s", (teacher_id,))
+                    await cur.execute("DELETE FROM teachers WHERE teachers_id=%s", (teacher_id,))
+                for uid in uuids:
+                    await cur.execute("DELETE FROM notifications WHERE recipient_uuid=%s", (uid,))
+                    await cur.execute("DELETE FROM users WHERE uuid=%s", (uid,))
+                if year_id is not None:
+                    await cur.execute("DELETE FROM academic_years WHERE year_id=%s", (year_id,))
+        finally:
+            first.close()
+            second.close()
 
 
 class CountingCursor:
