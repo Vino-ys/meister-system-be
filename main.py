@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, FastAPI, Request
 import routers
 from core.circuit_breaker import StrictRedisWrapper
 from core.config import get_settings
-from core.database import close_pools, get_db, get_redis, init_pools
+from core.database import acquire_db, close_pools, get_redis, init_pools
 from core.exceptions import AppException, ErrorCode
 from core.middleware import (
     RequestIdLogFilter,
@@ -116,21 +116,20 @@ async def health_check(request: Request) -> dict[str, Any]:
 @app.get("/health/ready", tags=["Platform"])
 async def readiness_check(
     request: Request,
-    conn: Any = Depends(get_db),
     redis: StrictRedisWrapper = Depends(get_redis),
 ) -> dict[str, Any]:
     """MySQL 및 Redis 연결을 실제 점검하는 Readiness Probe 엔드포인트."""
     await check_rate_limit(redis, f"rate_limit:health_ready:{get_client_ip(request)}", limit=60, window_seconds=60)
     try:
-        async with conn.cursor() as cur:
+        async with acquire_db(acquire_timeout=2.0, request=request) as conn, conn.cursor() as cur:
             await cur.execute("SELECT 1")
             await cur.fetchone()
     except Exception as exc:
-        raise AppException(ErrorCode.SERVICE_UNAVAILABLE, "데이터베이스 준비 상태 점검에 실패했습니다.") from exc
+        raise AppException(ErrorCode.SERVICE_UNAVAILABLE, "서비스 준비 상태 점검에 실패했습니다.") from exc
 
     pong = await redis.ping()
     if not pong:
-        raise AppException(ErrorCode.SERVICE_UNAVAILABLE, "Redis 준비 상태 점검에 실패했습니다.")
+        raise AppException(ErrorCode.SERVICE_UNAVAILABLE, "서비스 준비 상태 점검에 실패했습니다.")
 
     return SrFormat.ok(
         data={"status": "READY", "db": "UP", "redis": "UP", "version": "2.0.0"},

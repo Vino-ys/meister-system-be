@@ -78,7 +78,7 @@ GC_SCANNABLE_CATEGORIES = frozenset(
 )
 
 MAX_FILE_SIZE_BYTES: int = 52_428_800  # 50MB
-CHUNK_SIZE_BYTES: int = 64 * 1024      # 64KB
+CHUNK_SIZE_BYTES: int = 256 * 1024     # 256KB
 
 _PREFIX_SIGNATURES: dict[str, tuple[bytes, ...]] = {
     ".jpg": (b"\xFF\xD8\xFF",),
@@ -323,6 +323,32 @@ def validate_file_path_under_root(
     return resolved
 
 
+def _validate_and_write_txt_chunk(
+    out_fp: Any,
+    chunk: bytes,
+    utf8_decoder: Any,
+    cp949_decoder: Any,
+    utf8_valid: bool,
+    cp949_valid: bool,
+) -> tuple[bool, bool]:
+    if set(chunk) & _DISALLOWED_TEXT_BYTES:
+        raise AppException(ErrorCode.INVALID_FILE_TYPE)
+    if utf8_valid and utf8_decoder is not None:
+        try:
+            utf8_decoder.decode(chunk, final=False)
+        except UnicodeDecodeError:
+            utf8_valid = False
+    if cp949_valid and cp949_decoder is not None:
+        try:
+            cp949_decoder.decode(chunk, final=False)
+        except UnicodeDecodeError:
+            cp949_valid = False
+    if not utf8_valid and not cp949_valid:
+        raise AppException(ErrorCode.INVALID_FILE_TYPE)
+    out_fp.write(chunk)
+    return utf8_valid, cp949_valid
+
+
 async def save_upload_file(
     file: UploadFile,
     category: str = "submissions",
@@ -387,22 +413,17 @@ async def save_upload_file(
                             raise AppException(ErrorCode.INVALID_FILE_TYPE)
 
                 if ext == ".txt":
-                    if set(chunk) & _DISALLOWED_TEXT_BYTES:
-                        raise AppException(ErrorCode.INVALID_FILE_TYPE)
-                    if utf8_valid and utf8_decoder is not None:
-                        try:
-                            utf8_decoder.decode(chunk, final=False)
-                        except UnicodeDecodeError:
-                            utf8_valid = False
-                    if cp949_valid and cp949_decoder is not None:
-                        try:
-                            cp949_decoder.decode(chunk, final=False)
-                        except UnicodeDecodeError:
-                            cp949_valid = False
-                    if not utf8_valid and not cp949_valid:
-                        raise AppException(ErrorCode.INVALID_FILE_TYPE)
-
-                await asyncio.to_thread(out_fp.write, chunk)
+                    utf8_valid, cp949_valid = await asyncio.to_thread(
+                        _validate_and_write_txt_chunk,
+                        out_fp,
+                        chunk,
+                        utf8_decoder,
+                        cp949_decoder,
+                        utf8_valid,
+                        cp949_valid,
+                    )
+                else:
+                    await asyncio.to_thread(out_fp.write, chunk)
             if total_bytes == 0:
                 raise AppException(ErrorCode.INVALID_FILE_TYPE, "빈 파일(0바이트)은 업로드할 수 없습니다.")
 
@@ -533,6 +554,7 @@ def open_download_stream(
         "Content-Disposition": f"attachment; filename=\"{ascii_fallback}\"; filename*=UTF-8''{encoded_name}",
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "no-store",
+        "Content-Length": str(resolved.stat().st_size),
     }
     return StreamingResponse(
         _iter_file_chunks(resolved, delete_after_stream=delete_after_download),

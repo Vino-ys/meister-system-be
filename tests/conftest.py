@@ -511,6 +511,7 @@ class InMemoryDBState:
         ]
         self.system_audit_logs: list[dict[str, Any]] = []
         self.user_policy_consents: list[dict[str, Any]] = []
+        self.certification_awards: list[dict[str, Any]] = []
         self.fail_on_academic_record_insert: bool = False
 
     def snapshot(self) -> dict[str, Any]:
@@ -642,7 +643,7 @@ class FakeCursor:
                     "target_name": params[7],
                     "ip_address": params[8],
                     "details": params[9],
-                    "created_at": datetime.now(UTC).isoformat(),
+                    "created_at": params[10] if len(params) > 10 else datetime.now(UTC).isoformat(),
                 }
             )
             self.rowcount = 1
@@ -668,10 +669,28 @@ class FakeCursor:
             self._results = [dict(u) for u in db.users if u["uuid"] == u_uuid and not u["is_deleted"]][:1]
             return
 
+        if "SELECT UUID, ID, EMAIL, ROLE FROM USERS WHERE UUID = %S AND IS_DELETED = FALSE" in norm_upper:
+            u_uuid = params[0]
+            self._results = [
+                {"uuid": u["uuid"], "id": u["id"], "email": u.get("email"), "role": u["role"]}
+                for u in db.users
+                if u["uuid"] == u_uuid and not u["is_deleted"]
+            ][:1]
+            return
+
         if "SELECT UUID, ID, EMAIL FROM USERS WHERE UUID = %S AND IS_DELETED = FALSE" in norm_upper:
             u_uuid = params[0]
             self._results = [
                 {"uuid": u["uuid"], "id": u["id"], "email": u.get("email")}
+                for u in db.users
+                if u["uuid"] == u_uuid and not u["is_deleted"]
+            ][:1]
+            return
+
+        if "SELECT UUID, ID, ROLE FROM USERS WHERE UUID = %S AND IS_DELETED = FALSE" in norm_upper:
+            u_uuid = params[0]
+            self._results = [
+                {"uuid": u["uuid"], "id": u["id"], "role": u["role"]}
                 for u in db.users
                 if u["uuid"] == u_uuid and not u["is_deleted"]
             ][:1]
@@ -1105,11 +1124,21 @@ class FakeCursor:
 
         if "FROM SUBMISSIONS S JOIN STUDENTS ST ON S.STUDENT_ID = ST.STUDENT_ID" in norm_upper:
             sub_id = int(params[0])
+            cutoff = str(params[1]) if len(params) > 1 else None
             st_map = {s["student_id"]: s for s in db.students}
+            u_map = {u["uuid"]: u for u in db.users}
             for sub in db.submissions:
                 if sub["submission_id"] == sub_id and not sub.get("is_deleted"):
-                    row = dict(sub)
                     st = st_map.get(sub["student_id"], {})
+                    if st.get("is_deleted"):
+                        continue
+                    u = u_map.get(st.get("uuid") or "", {})
+                    if u and u.get("is_deleted"):
+                        continue
+                    ret = st.get("retention_until")
+                    if cutoff and ret is not None and str(ret) < cutoff:
+                        continue
+                    row = dict(sub)
                     row["student_uuid"] = st.get("uuid")
                     row["student_name"] = st.get("name")
                     self._results = [row]
@@ -1313,14 +1342,32 @@ class FakeCursor:
                         and str(n.get("target_id") or "").startswith(prefix)
                     )
                 ]
+            elif "FROM CERTIFICATION_AWARDS WHERE STUDENT_ID = %S" in norm_upper:
+                sid = int(params[0])
+                before = len(db.certification_awards)
+                db.certification_awards = [x for x in db.certification_awards if x.get("student_id") != sid]
+                self.rowcount = before - len(db.certification_awards)
+                return
             elif "FROM SUBMISSIONS WHERE" in norm_upper:
+                before = len(db.submissions)
                 db.submissions = [s for s in db.submissions if not s.get("is_deleted")]
+                self.rowcount = before - len(db.submissions)
+                return
             elif "FROM VOLUNTEER_RECORDS WHERE" in norm_upper:
+                before = len(db.volunteer_records)
                 db.volunteer_records = [x for x in db.volunteer_records if not x.get("is_deleted")]
+                self.rowcount = before - len(db.volunteer_records)
+                return
             elif "FROM VOLUNTEER_PLANS WHERE" in norm_upper:
+                before = len(db.volunteer_plans)
                 db.volunteer_plans = [x for x in db.volunteer_plans if not x.get("is_deleted")]
+                self.rowcount = before - len(db.volunteer_plans)
+                return
             elif "FROM MERITS WHERE" in norm_upper:
+                before = len(db.merits)
                 db.merits = [x for x in db.merits if not x.get("is_deleted")]
+                self.rowcount = before - len(db.merits)
+                return
             self.rowcount = 1
             return
 

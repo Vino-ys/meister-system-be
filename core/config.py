@@ -276,6 +276,16 @@ class Settings(BaseModel):
                 "[FATAL] 프로덕션 환경에서는 평문 SMTP 전송이 차단됩니다. "
                 "SMTP_TLS_MODE를 'starttls' 또는 'ssl'로 명시하거나 465/587 포트를 사용하십시오."
             )
+        if email_provider == "smtp" and (
+            not (self.SMTP_USER or "").strip() or not (self.SMTP_PASSWORD or "").strip()
+        ):
+            raise RuntimeError(
+                "[FATAL] 프로덕션 EMAIL_PROVIDER=smtp 사용 시 SMTP_USER 및 SMTP_PASSWORD 설정이 필수입니다."
+            )
+        if email_provider == "brevo" and not (self.BREVO_API_KEY or "").strip():
+            raise RuntimeError(
+                "[FATAL] 프로덕션 EMAIL_PROVIDER=brevo 사용 시 BREVO_API_KEY 설정이 필수입니다."
+            )
 
 
 def load_settings(env: Mapping[str, str] | None = None, *, validate: bool = True) -> Settings:

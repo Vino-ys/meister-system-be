@@ -274,6 +274,7 @@ def test_vuln03_proxy_ip_spoofing_testclient_and_cloudflare_check() -> None:
             "REDIS_PASSWORD": "StrongRedisPassword!2026",
             "CORS_ORIGINS": "https://meister.bssm.hs.kr",
             "EMAIL_PROVIDER": "brevo",
+            "BREVO_API_KEY": "test-brevo-api-key-2026",
             "TRUSTED_PROXIES": "10.0.0.5,testclient",
             "TRUST_CLOUDFLARE_HEADERS": "true",
         }

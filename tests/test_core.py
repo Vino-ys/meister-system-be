@@ -730,6 +730,8 @@ async def test_sec11d_production_config_and_email_guard() -> None:
         "REDIS_PASSWORD": "real-redis-password",
         "CORS_ORIGINS": "https://meister.bssm.hs.kr",
         "EMAIL_PROVIDER": "smtp",
+        "SMTP_USER": "noreply@bssm.hs.kr",
+        "SMTP_PASSWORD": "StrongSmtpPassword123!",
     }
     valid_cfg = load_settings(base_prod)
     assert valid_cfg.is_production is True

@@ -1132,6 +1132,18 @@ CREATE INDEX idx_batch_tasks_creator
 CREATE INDEX idx_notifications_recipient
   ON notifications (recipient_uuid, is_read, created_at DESC);
 
+CREATE INDEX idx_notifications_sse_poll
+  ON notifications (recipient_uuid, notification_id);
+
+CREATE INDEX idx_notifications_target
+  ON notifications (recipient_uuid, target_type, target_id(64));
+
+CREATE INDEX idx_audit_batch_target
+  ON system_audit_logs (action_type, target_type, target_id, created_at);
+
+CREATE INDEX idx_submissions_purge
+  ON submissions (is_deleted, updated_at);
+
 -- 제출 내역 정렬 최적화 복합 인덱스
 CREATE INDEX idx_submissions_history
   ON submissions (student_id, is_deleted, created_at DESC, submission_id DESC);
@@ -1202,7 +1214,9 @@ ON DUPLICATE KEY UPDATE description = VALUES(description);
 -- 스키마 전역 권한 대신 테이블별 최소권한을 부여하고 system_audit_logs에는
 -- SELECT, INSERT 권한만 허용(UPDATE, DELETE, DROP, TRUNCATE 금지)하십시오:
 --
---   REVOKE ALL PRIVILEGES ON swMeister.system_audit_logs FROM 'meister_app'@'%';
+--   -- 주의: DB 전역 권한(swMeister.*)을 먼저 회수해야 테이블별 최소권한이 적용됩니다.
+--   REVOKE ALL PRIVILEGES ON swMeister.* FROM 'meister_app'@'%';
+--   -- 일반 업무 테이블에 SELECT, INSERT, UPDATE, DELETE 부여 후 감사 로그만 Append-Only 제한:
 --   GRANT SELECT, INSERT ON swMeister.system_audit_logs TO 'meister_app'@'%';
 --   FLUSH PRIVILEGES;
 -- ============================================================================
