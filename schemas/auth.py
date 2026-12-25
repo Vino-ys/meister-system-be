@@ -36,6 +36,12 @@ class SendOtpRequest(StrictBaseModel):
     purpose: Literal["forgot_password", "email_change", "register"] = Field(
         ..., description="OTP 발급 목적"
     )
+    invitation_code: str | None = Field(
+        default=None,
+        min_length=3,
+        max_length=64,
+        description="회원가입(purpose=register) OTP 발송 시 선택적 초대 코드 사전 검증",
+    )
 
 
 class VerifyOtpRequest(StrictBaseModel):
@@ -150,7 +156,7 @@ class AdminResetPasswordRequest(StrictBaseModel):
 
     notify_email: bool = Field(default=True, description="초기화 후 대상 사용자 이메일로 임시 비밀번호 안내 발송 여부")
     include_temp_password_in_email: bool = Field(
-        default=True,
+        default=False,
         description="이메일 본문에 임시 비밀번호 포함 여부 (false 설정 시 평문 비밀번호 미전송 안내 메일만 발송)",
     )
 

@@ -32,7 +32,7 @@ from core.authorization import (
 )
 from core.circuit_breaker import StrictRedisWrapper
 from core.config import get_settings
-from core.database import get_db, get_redis, restore_autocommit_or_close, rollback_or_close
+from core.database import acquire_db, get_db, get_redis, restore_autocommit_or_close, rollback_or_close
 from core.email import mask_email, send_otp_email, validate_email_format
 from core.exceptions import AppException, ErrorCode, RedisUnavailableError
 from core.security import (
@@ -298,8 +298,8 @@ async def login(
             details={"path": request.url.path, "method": request.method},
         )
         raise AppException(
-            ErrorCode.FORBIDDEN,
-            "허용되지 않은 IP 주소에서는 관리자 기능에 접근할 수 없습니다.",
+            ErrorCode.UNAUTHORIZED,
+            "아이디 또는 비밀번호가 일치하지 않습니다.",
         )
 
     lockout_key = f"login_lockout:{u_row['uuid']}"
@@ -345,16 +345,18 @@ async def login(
 
     access_jti = str(uuid.uuid4())
     refresh_jti = str(uuid.uuid4())
+    sid = str(uuid.uuid4())
 
     access_token = create_access_token(
         u_row["uuid"],
         login_id=u_row["id"],
         role=role_str,
         jti=access_jti,
+        extra_claims={"sid": sid},
     )
-    refresh_token = create_refresh_token(u_row["uuid"], jti=refresh_jti)
+    refresh_token = create_refresh_token(u_row["uuid"], jti=refresh_jti, extra_claims={"sid": sid})
     await store_refresh_token(redis, u_row["uuid"], refresh_jti)
-    await touch_session_activity(redis, access_jti, cfg.ACCESS_TOKEN_EXPIRE_MINUTES * 60)
+    await touch_session_activity(redis, access_jti, cfg.ACCESS_TOKEN_EXPIRE_MINUTES * 60, sid=sid)
 
     async with conn.cursor(**_cursor_kwargs()) as cur:
         await cur.execute(
@@ -389,7 +391,6 @@ async def login(
 async def refresh_session(
     req: RefreshRequest,
     request: Request,
-    conn: Any = Depends(get_db),
     redis: StrictRedisWrapper = Depends(get_redis),
 ) -> dict[str, Any]:
     """[AUTH-02] Refresh Token Rotation(RTR) 원자적 소비 및 재발급."""
@@ -400,72 +401,108 @@ async def refresh_session(
     user_uuid = str(payload["sub"])
     old_jti = str(payload["jti"])
     token_iat = float(payload["iat"])
-
-    await consume_refresh_token_rtr(redis, user_uuid, old_jti, token_iat=token_iat)
-
-    async with conn.cursor(**_cursor_kwargs()) as cur:
-        await cur.execute(
-            """
-            SELECT uuid, id, role, is_deleted
-            FROM users
-            WHERE uuid = %s AND is_deleted = FALSE
-            LIMIT 1
-            """,
-            (user_uuid,),
-        )
-        u_row = await cur.fetchone()
-
-    if not u_row:
-        raise AppException(ErrorCode.UNAUTHORIZED, "유효하지 않거나 삭제된 사용자 계정입니다.")
-
-    role_str = normalize_role(u_row["role"])
+    sid = str(payload.get("sid") or old_jti)
     cfg = get_settings()
-    if role_str == "admin" and cfg.ADMIN_ALLOWED_IPS and not is_ip_in_allowlist(client_ip, cfg.ADMIN_ALLOWED_IPS):
+
+    # 1단계: 이미 소비된(탈취·재사용) RT가 유휴 만료로 우회되지 않도록 재사용/전역 폐기 여부를 먼저 확인
+    if await redis.get(f"refresh_token_used:{user_uuid}:{old_jti}"):
+        await revoke_all_user_tokens(redis, user_uuid)
+        raise AppException(ErrorCode.TOKEN_REVOKED, "보안 조치로 세션이 무효화되었습니다. 다시 로그인해주세요.")
+    revoked_at_raw = await redis.get(f"user_token_revoked_at:{user_uuid}")
+    if revoked_at_raw is not None and token_iat <= float(revoked_at_raw):
+        raise AppException(ErrorCode.TOKEN_REVOKED, "보안 조치로 세션이 무효화되었습니다. 다시 로그인해주세요.")
+
+    # 2단계: 유효 미소비 RT에 대해서만 세션 패밀리(sid) 단위 유휴 만료 검사
+    if cfg.SESSION_IDLE_TIMEOUT_MINUTES > 0:
+        last_raw = await redis.get(f"session_family_last_active:{sid}")
+        if last_raw is not None:
+            last_str = (last_raw.decode("utf-8") if isinstance(last_raw, bytes) else str(last_raw)).strip()
+            try:
+                last_ts = float(last_str)
+            except ValueError as exc:
+                raise AppException(ErrorCode.UNAUTHORIZED, "유효하지 않은 세션 상태입니다. 다시 로그인해주세요.") from exc
+        else:
+            last_ts = token_iat
+        if time.time() - last_ts > cfg.SESSION_IDLE_TIMEOUT_MINUTES * 60:
+            await revoke_single_refresh_token(redis, user_uuid, old_jti)
+            await redis.delete(f"session_family_last_active:{sid}")
+            raise AppException(
+                ErrorCode.UNAUTHORIZED,
+                "일정 시간 동안 활동이 없어 자동으로 접속이 차단되었습니다. 다시 로그인해주세요.",
+            )
+
+    # 3단계: DB 활성·관리자 IP 검증 통과 직후 RTR 원자적 소비 수행
+    async with acquire_db(request=request) as conn:
+        async with conn.cursor(**_cursor_kwargs()) as cur:
+            await cur.execute(
+                """
+                SELECT uuid, id, role, is_deleted
+                FROM users
+                WHERE uuid = %s AND is_deleted = FALSE
+                LIMIT 1
+                """,
+                (user_uuid,),
+            )
+            u_row = await cur.fetchone()
+
+        if not u_row:
+            raise AppException(ErrorCode.UNAUTHORIZED, "유효하지 않거나 삭제된 사용자 계정입니다.")
+
+        role_str = normalize_role(u_row["role"])
+        if role_str == "admin" and cfg.ADMIN_ALLOWED_IPS and not is_ip_in_allowlist(client_ip, cfg.ADMIN_ALLOWED_IPS):
+            await record_audit_log(
+                conn,
+                actor={"uuid": u_row["uuid"], "id": u_row["id"], "role": role_str},
+                action_type=AuditAction.ADMIN_IP_DENIED,
+                target_type="admin_access",
+                target_id=request.url.path,
+                ip_address=client_ip,
+                details={"path": request.url.path, "method": request.method},
+            )
+            raise AppException(
+                ErrorCode.FORBIDDEN,
+                "허용되지 않은 IP 주소에서는 관리자 기능에 접근할 수 없습니다.",
+            )
+
+        async with conn.cursor(**_cursor_kwargs()) as cur:
+            if role_str == "student":
+                await cur.execute(
+                    "SELECT student_id FROM students WHERE uuid = %s AND COALESCE(is_deleted, FALSE) = FALSE LIMIT 1",
+                    (user_uuid,),
+                )
+                if not await cur.fetchone():
+                    raise AppException(ErrorCode.UNAUTHORIZED, "유효하지 않거나 삭제된 학생 계정입니다.")
+            elif role_str == "teacher":
+                await cur.execute(
+                    "SELECT teachers_id FROM teachers WHERE uuid = %s AND COALESCE(is_deleted, FALSE) = FALSE LIMIT 1",
+                    (user_uuid,),
+                )
+                if not await cur.fetchone():
+                    raise AppException(ErrorCode.UNAUTHORIZED, "유효하지 않거나 삭제된 교사 계정입니다.")
+
+        await consume_refresh_token_rtr(redis, user_uuid, old_jti, token_iat=token_iat)
+
+        new_access_jti = str(uuid.uuid4())
+        new_access_token = create_access_token(
+            user_uuid,
+            login_id=u_row["id"],
+            role=role_str,
+            jti=new_access_jti,
+            extra_claims={"sid": sid},
+        )
+        new_refresh_jti = str(uuid.uuid4())
+        new_refresh_token = create_refresh_token(user_uuid, jti=new_refresh_jti, extra_claims={"sid": sid})
+        await store_refresh_token(redis, user_uuid, new_refresh_jti)
+        await touch_session_activity(redis, new_access_jti, cfg.ACCESS_TOKEN_EXPIRE_MINUTES * 60, sid=sid)
+
         await record_audit_log(
             conn,
             actor={"uuid": u_row["uuid"], "id": u_row["id"], "role": role_str},
-            action_type=AuditAction.ADMIN_IP_DENIED,
-            target_type="admin_access",
-            target_id=request.url.path,
+            action_type="TOKEN_REFRESH",
+            target_type="users",
+            target_id=user_uuid,
             ip_address=client_ip,
-            details={"path": request.url.path, "method": request.method},
         )
-        raise AppException(
-            ErrorCode.FORBIDDEN,
-            "허용되지 않은 IP 주소에서는 관리자 기능에 접근할 수 없습니다.",
-        )
-
-    async with conn.cursor(**_cursor_kwargs()) as cur:
-        if role_str == "student":
-            await cur.execute(
-                "SELECT student_id FROM students WHERE uuid = %s AND COALESCE(is_deleted, FALSE) = FALSE LIMIT 1",
-                (user_uuid,),
-            )
-            if not await cur.fetchone():
-                raise AppException(ErrorCode.UNAUTHORIZED, "유효하지 않거나 삭제된 학생 계정입니다.")
-        elif role_str == "teacher":
-            await cur.execute(
-                "SELECT teachers_id FROM teachers WHERE uuid = %s AND COALESCE(is_deleted, FALSE) = FALSE LIMIT 1",
-                (user_uuid,),
-            )
-            if not await cur.fetchone():
-                raise AppException(ErrorCode.UNAUTHORIZED, "유효하지 않거나 삭제된 교사 계정입니다.")
-
-    new_access_jti = str(uuid.uuid4())
-    new_access_token = create_access_token(user_uuid, login_id=u_row["id"], role=role_str, jti=new_access_jti)
-    new_refresh_jti = str(uuid.uuid4())
-    new_refresh_token = create_refresh_token(user_uuid, jti=new_refresh_jti)
-    await store_refresh_token(redis, user_uuid, new_refresh_jti)
-    await touch_session_activity(redis, new_access_jti, cfg.ACCESS_TOKEN_EXPIRE_MINUTES * 60)
-
-    await record_audit_log(
-        conn,
-        actor={"uuid": u_row["uuid"], "id": u_row["id"], "role": role_str},
-        action_type="TOKEN_REFRESH",
-        target_type="users",
-        target_id=user_uuid,
-        ip_address=get_client_ip(request),
-    )
 
     return SrFormat.ok(
         data={
@@ -495,6 +532,9 @@ async def logout(
         remaining_ttl = max(1, int(actor.exp - time.time()))
         await blacklist_token(redis, actor.jti, remaining_ttl)
         await revoke_single_refresh_token(redis, actor.uuid, str(r_payload["jti"]))
+        for target_sid in {str(r_payload.get("sid") or "").strip(), str(getattr(actor, "sid", "") or "").strip()}:
+            if target_sid:
+                await redis.delete(f"session_family_last_active:{target_sid}")
     else:
         await revoke_all_user_tokens(redis, actor.uuid, current_jti=actor.jti)
 
@@ -554,7 +594,6 @@ async def send_otp(
     req: SendOtpRequest,
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_optional_bearer),
-    conn: Any = Depends(get_db),
     redis: StrictRedisWrapper = Depends(get_redis),
 ) -> dict[str, Any]:
     """[AUTH-05] 이메일 OTP 6자리 인증번호 발송 (60초 쿨다운, IP 10회/분)."""
@@ -568,29 +607,45 @@ async def send_otp(
     user_name = "사용자"
     should_dispatch = True
     email_change_actor: Actor | None = None
-    if req.purpose == "email_change":
-        if not credentials or not credentials.credentials:
-            raise AppException(ErrorCode.UNAUTHORIZED, "이메일 변경 인증에는 로그인이 필요합니다.")
-        email_change_actor = await authenticate_bearer_token(
-            token=credentials.credentials,
-            conn=conn,
-            redis=redis,
-            request=request,
-            allow_must_change=False,
-        )
-        user_name = email_change_actor.name
-    elif req.purpose == "forgot_password":
-        async with conn.cursor(**_cursor_kwargs()) as cur:
-            await cur.execute(
-                "SELECT uuid, id FROM users WHERE email = %s AND is_deleted = FALSE LIMIT 1",
-                (email,),
-            )
-            u_row = await cur.fetchone()
-        if not u_row:
-            # SEC-06: 계정 존재 여부 열거(404) 방지를 위해 성공과 동일한 200 응답 반환
-            should_dispatch = False
-        else:
-            user_name = u_row["id"]
+    inv_code = (req.invitation_code or "").strip().upper() if req.purpose == "register" else ""
+    if req.purpose in ("email_change", "forgot_password") or (req.purpose == "register" and inv_code):
+        async with acquire_db(request=request) as conn:
+            if req.purpose == "email_change":
+                if not credentials or not credentials.credentials:
+                    raise AppException(ErrorCode.UNAUTHORIZED, "이메일 변경 인증에는 로그인이 필요합니다.")
+                email_change_actor = await authenticate_bearer_token(
+                    token=credentials.credentials,
+                    conn=conn,
+                    redis=redis,
+                    request=request,
+                    allow_must_change=False,
+                )
+                user_name = email_change_actor.name
+            elif req.purpose == "register" and inv_code:
+                async with conn.cursor(**_cursor_kwargs()) as cur:
+                    await cur.execute(
+                        """
+                        SELECT invitation_id FROM invitations
+                        WHERE code = %s AND is_used = FALSE AND revoked_at IS NULL
+                          AND expires_at > NOW() AND used_count < max_uses
+                        LIMIT 1
+                        """,
+                        (inv_code,),
+                    )
+                    if not await cur.fetchone():
+                        raise AppException(ErrorCode.NOT_FOUND, "유효하지 않거나 만료된 초대 코드입니다.")
+            elif req.purpose == "forgot_password":
+                async with conn.cursor(**_cursor_kwargs()) as cur:
+                    await cur.execute(
+                        "SELECT uuid, id FROM users WHERE email = %s AND is_deleted = FALSE LIMIT 1",
+                        (email,),
+                    )
+                    u_row = await cur.fetchone()
+                if not u_row:
+                    # SEC-06: 계정 존재 여부 열거(404) 방지를 위해 성공과 동일한 200 응답 반환
+                    should_dispatch = False
+                else:
+                    user_name = u_row["id"]
 
     # SEC-06 / VULN-09: purpose별 및 email_change 시 actor.uuid 격리 + SET NX EX 원자적 선점
     key_scope = f"{req.purpose}:{email_change_actor.uuid}:{email}" if email_change_actor is not None else f"{req.purpose}:{email}"
@@ -737,10 +792,30 @@ async def forgot_password(
 
     async with conn.cursor(**_cursor_kwargs()) as cur:
         await cur.execute(
-            "SELECT uuid, id FROM users WHERE uuid = %s AND is_deleted = FALSE LIMIT 1",
+            "SELECT uuid, id, role FROM users WHERE uuid = %s AND is_deleted = FALSE LIMIT 1",
             (user_uuid,),
         )
         u_row = await cur.fetchone()
+    if u_row:
+        cfg = get_settings()
+        if (
+            normalize_role(u_row["role"]) == "admin"
+            and cfg.ADMIN_ALLOWED_IPS
+            and not is_ip_in_allowlist(client_ip, cfg.ADMIN_ALLOWED_IPS)
+        ):
+            await record_audit_log(
+                conn,
+                actor={"uuid": u_row["uuid"], "id": u_row["id"], "role": "admin"},
+                action_type=AuditAction.ADMIN_IP_DENIED,
+                target_type="admin_access",
+                target_id=request.url.path,
+                ip_address=client_ip,
+                details={"path": request.url.path, "method": request.method},
+            )
+            raise AppException(
+                ErrorCode.FORBIDDEN,
+                "허용되지 않은 IP 주소에서는 관리자 기능에 접근할 수 없습니다.",
+            )
     user_login_id = str(u_row["id"]) if u_row and u_row.get("id") else None
     ensure_password_complexity(req.new_password, username=user_login_id, email=email)
 
@@ -1121,10 +1196,17 @@ async def force_change_password(
         # VULN-13: 기존 세션 전역 무효화 이후 신규 Access/Refresh 발급(iat > user_token_revoked_at 보장, token_exempt 미부여)
         await revoke_all_user_tokens(redis, actor.uuid, current_jti=actor.jti)
         await asyncio.sleep(0.001)
-        new_access = create_access_token(actor.uuid, login_id=actor.id, role=actor.role, jti=new_access_jti)
-        new_refresh = create_refresh_token(actor.uuid, jti=new_refresh_jti)
+        new_sid = str(uuid.uuid4())
+        new_access = create_access_token(
+            actor.uuid,
+            login_id=actor.id,
+            role=actor.role,
+            jti=new_access_jti,
+            extra_claims={"sid": new_sid},
+        )
+        new_refresh = create_refresh_token(actor.uuid, jti=new_refresh_jti, extra_claims={"sid": new_sid})
         await store_refresh_token(redis, actor.uuid, new_refresh_jti)
-        await touch_session_activity(redis, new_access_jti, get_settings().ACCESS_TOKEN_EXPIRE_MINUTES * 60)
+        await touch_session_activity(redis, new_access_jti, get_settings().ACCESS_TOKEN_EXPIRE_MINUTES * 60, sid=new_sid)
         await conn.commit()
     except BaseException:
         await rollback_or_close(conn)

@@ -45,6 +45,7 @@ class CircuitBreaker:
         self.state: CircuitState = CircuitState.CLOSED
         self._failures: deque[float] = deque()
         self._opened_at: float = 0.0
+        self._half_open_in_flight: bool = False
         self._lock = asyncio.Lock()
 
     def _prune_window(self, now: float) -> None:
@@ -61,17 +62,28 @@ class CircuitBreaker:
             if self.state == CircuitState.OPEN:
                 if now - self._opened_at >= self.recovery_timeout_sec:
                     self.state = CircuitState.HALF_OPEN
+                    self._half_open_in_flight = True
                     logger.info("[%s] 복구 대기시간 경과 -> HALF_OPEN 전이", self.name)
                     return
                 raise RedisUnavailableError("Redis 서킷 브레이커가 OPEN 상태입니다.")
-            # HALF_OPEN: 시험 호출 허용
+            # HALF_OPEN: 단일 시험 호출만 허용하여 Thundering Herd 방지
+            if self._half_open_in_flight:
+                raise RedisUnavailableError("Redis 서킷 브레이커 복구 시험 중입니다.")
+            self._half_open_in_flight = True
             return
+
+    async def release_half_open_probe(self) -> None:
+        """HALF_OPEN 프로브가 CancelledError 등으로 중단될 때 영구 잠금을 방지합니다."""
+        async with self._lock:
+            if self.state == CircuitState.HALF_OPEN:
+                self._half_open_in_flight = False
 
     async def record_success(self) -> None:
         async with self._lock:
             if self.state != CircuitState.CLOSED:
                 logger.info("[%s] 서킷 브레이커 복구: %s -> CLOSED", self.name, self.state)
             self.state = CircuitState.CLOSED
+            self._half_open_in_flight = False
             self._failures.clear()
             self._opened_at = 0.0
 
@@ -80,6 +92,7 @@ class CircuitBreaker:
             now = time.monotonic()
             if self.state == CircuitState.HALF_OPEN:
                 self.state = CircuitState.OPEN
+                self._half_open_in_flight = False
                 self._opened_at = now
                 self._failures.clear()
                 logger.error("[%s] HALF_OPEN 시험 호출 실패 -> 즉시 OPEN 재전이 (%s)", self.name, type(error).__name__ if error else "unknown")
@@ -117,17 +130,24 @@ class StrictRedisWrapper:
         if self._raw_redis is None:
             raise RedisUnavailableError("Redis 클라이언트가 초기화되지 않았습니다.")
         await self.breaker.ensure_available()
+        settled = False
         try:
             result = await asyncio.wait_for(coro_factory(), timeout=self.timeout_seconds)
             await self.breaker.record_success()
+            settled = True
             return result
         except RedisUnavailableError:
+            settled = True
             raise
         except Exception as exc:
             await self.breaker.record_failure(exc)
+            settled = True
             raise RedisUnavailableError(
                 f"Redis 연산({op_name}) 실패로 요청을 안전하게 차단합니다."
             ) from exc
+        finally:
+            if not settled:
+                await self.breaker.release_half_open_probe()
 
     async def get(self, key: str) -> str | None:
         return await self._execute("get", lambda: self._raw_redis.get(key))
@@ -199,15 +219,27 @@ class StrictRedisWrapper:
         if self._raw_redis is None:
             raise RedisUnavailableError("Redis 클라이언트가 초기화되지 않았습니다.")
         await self.breaker.ensure_available()
+        settled = False
+        it = self._raw_redis.scan_iter(match=match, count=count).__aiter__()
         try:
-            async for item in self._raw_redis.scan_iter(match=match, count=count):
+            while True:
+                try:
+                    item = await asyncio.wait_for(it.__anext__(), timeout=self.timeout_seconds)
+                except StopAsyncIteration:
+                    break
                 yield item
             await self.breaker.record_success()
+            settled = True
         except RedisUnavailableError:
+            settled = True
             raise
         except Exception as exc:
             await self.breaker.record_failure(exc)
+            settled = True
             raise RedisUnavailableError("Redis SCAN_ITER 연산 실패") from exc
+        finally:
+            if not settled:
+                await self.breaker.release_half_open_probe()
 
     async def sadd(self, key: str, *values: Any) -> int:
         if not values:

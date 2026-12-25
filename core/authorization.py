@@ -15,6 +15,7 @@ import logging
 import math
 import time
 from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import Depends, Query, Request
@@ -101,6 +102,7 @@ class Actor(BaseModel):
     role_code: int
     must_change_password: bool = False
     jti: str = ""
+    sid: str | None = None
     iat: float = 0.0
     exp: int = 0
     token: str = ""
@@ -138,6 +140,7 @@ async def _load_actor_from_db(
     iat: float,
     exp: int,
     token: str,
+    sid: str | None = None,
 ) -> Actor:
     async with conn.cursor(**_cursor_kwargs()) as cur:
         await cur.execute(
@@ -166,6 +169,7 @@ async def _load_actor_from_db(
             "role_code": role_code,
             "must_change_password": must_change,
             "jti": jti,
+            "sid": sid,
             "iat": iat,
             "exp": exp,
             "token": token,
@@ -284,6 +288,7 @@ async def _verify_session_revocation_and_idle(
     actor_id: str | None = None,
     actor_role: str = "system",
     request: Request | None = None,
+    sid: str | None = None,
 ) -> None:
     """Fail-Closed 블랙리스트, 전역 폐기(token_exempt 포함), 만료 및 유휴 타임아웃을 통합 검증합니다."""
     if jti:
@@ -382,7 +387,9 @@ async def _verify_session_revocation_and_idle(
                 ErrorCode.UNAUTHORIZED,
                 "일정 시간 동안 활동이 없어 자동으로 접속이 차단되었습니다. 다시 로그인해주세요.",
             )
-        await touch_session_activity(redis, jti, remaining_ttl)
+        coalesce_sec = min(60.0, max(5.0, cfg.SESSION_IDLE_TIMEOUT_MINUTES * 60 * 0.25))
+        if last_active_raw is None or (now_ts - last_active) >= coalesce_sec:
+            await touch_session_activity(redis, jti, remaining_ttl, sid=sid)
 
 
 async def _enforce_admin_ip_allowlist(conn: Any, actor: Actor, request: Request | None) -> None:
@@ -420,6 +427,7 @@ async def authenticate_bearer_token(
     payload = decode_token(token, TokenPurpose.ACCESS)
     user_uuid = str(payload["sub"])
     jti = str(payload["jti"])
+    sid = str(payload["sid"]).strip() if payload.get("sid") else None
     iat = float(payload["iat"])
     exp = int(float(payload["exp"]))
 
@@ -433,9 +441,10 @@ async def authenticate_bearer_token(
         actor_id=str(payload.get("id")) if payload.get("id") is not None else None,
         actor_role=str(payload.get("role") or "system"),
         request=request,
+        sid=sid,
     )
 
-    actor = await _load_actor_from_db(conn, user_uuid, jti=jti, iat=iat, exp=exp, token=token)
+    actor = await _load_actor_from_db(conn, user_uuid, jti=jti, iat=iat, exp=exp, token=token, sid=sid)
     await _enforce_admin_ip_allowlist(conn, actor, request)
 
     if actor.must_change_password and not allow_must_change and not _is_must_change_allowed_request(request):
@@ -956,6 +965,7 @@ async def authorize_student_access(
 
 
 async def _fetch_submission_with_student(conn: Any, submission_id: int) -> dict[str, Any]:
+    kst_today = datetime.now(timezone(timedelta(hours=9))).date().isoformat()
     async with conn.cursor(**_cursor_kwargs()) as cur:
         await cur.execute(
             """
@@ -965,10 +975,15 @@ async def _fetch_submission_with_student(conn: Any, submission_id: int) -> dict[
                    st.uuid AS student_uuid, st.name AS student_name
             FROM submissions s
             JOIN students st ON s.student_id = st.student_id
-            WHERE s.submission_id = %s AND COALESCE(s.is_deleted, FALSE) = FALSE
+            JOIN users u ON u.uuid = st.uuid
+            WHERE s.submission_id = %s
+              AND COALESCE(s.is_deleted, FALSE) = FALSE
+              AND COALESCE(st.is_deleted, FALSE) = FALSE
+              AND u.is_deleted = FALSE
+              AND (st.retention_until IS NULL OR st.retention_until >= %s)
             LIMIT 1
             """,
-            (submission_id,),
+            (submission_id, kst_today),
         )
         row = await cur.fetchone()
     if not row:

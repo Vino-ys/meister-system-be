@@ -30,3 +30,7 @@ uploads/
 *.log
 docker-compose*.yml
 Dockerfile*
+.github/
+.semgrep/
+meister_backend.egg-info/
+uv.lock

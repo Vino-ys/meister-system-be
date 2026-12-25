@@ -165,6 +165,8 @@ def test_sec11c_smtp_tls_mode_guard_in_production() -> None:
         "CORS_ORIGINS": "https://meister.bssm.hs.kr",
         "EMAIL_PROVIDER": "smtp",
         "SMTP_PORT": "2525",
+        "SMTP_USER": "noreply@bssm.hs.kr",
+        "SMTP_PASSWORD": "StrongSmtpPassword#2026",
     }
     # 비표준 포트 + auto -> 프로덕션 차단
     with pytest.raises(RuntimeError, match="평문 SMTP"):

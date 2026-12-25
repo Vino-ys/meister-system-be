@@ -4,7 +4,9 @@ core/database.py - asyncmy MySQL 8.0 커넥션 풀 및 Fail-Closed Redis 풀 관
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import inspect
 import logging
 import ssl
 from collections.abc import AsyncGenerator
@@ -29,6 +31,8 @@ logger = logging.getLogger("meister.database")
 pool: Any | None = None
 redis_pool: aioredis.ConnectionPool | None = None
 redis_client: aioredis.Redis | None = None
+_db_init_lock = asyncio.Lock()
+_redis_init_lock = asyncio.Lock()
 
 
 def _build_db_ssl_context(cfg: Any) -> ssl.SSLContext | None:
@@ -38,8 +42,11 @@ def _build_db_ssl_context(cfg: Any) -> ssl.SSLContext | None:
         return None
     ca_path = (getattr(cfg, "DATABASE_SSL_CA", "") or "").strip()
     if mode in ("preferred", "required"):
+        if mode == "required" and getattr(cfg, "is_production", False) and not ca_path:
+            # 프로덕션 required 모드는 시스템 기본 CA 번들로 서버 인증서를 검증합니다.
+            return ssl.create_default_context()
         ctx = ssl.create_default_context(cafile=ca_path) if ca_path else ssl.create_default_context()
-        if not ca_path:
+        if not ca_path and mode == "preferred":
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
         return ctx
@@ -76,6 +83,8 @@ async def init_db_pool() -> Any:
         "minsize": cfg.DATABASE_POOL_MIN,
         "maxsize": cfg.DATABASE_POOL_MAX,
         "pool_recycle": 1800,
+        "connect_timeout": 5,
+        "read_timeout": 15,
         "init_command": "SET SESSION transaction_isolation = 'READ-COMMITTED', time_zone = '+00:00'",
     }
     ssl_ctx = _build_db_ssl_context(cfg)
@@ -168,18 +177,58 @@ async def restore_autocommit_or_close(conn: Any) -> None:
         safe_close_connection(conn)
 
 
-async def get_db() -> AsyncGenerator[Any, None]:
-    """요청 단위 MySQL 커넥션 의존성 (종료 시 미완료 트랜잭션 롤백 및 autocommit 복구)."""
-    if pool is None:
-        try:
-            await init_db_pool()
-        except Exception as exc:
-            logger.error("DB 커넥션 풀 획득 실패: %s", type(exc).__name__)
-            raise AppException(ErrorCode.SERVICE_UNAVAILABLE, "데이터베이스 연결을 사용할 수 없습니다.") from exc
+@contextlib.asynccontextmanager
+async def acquire_db(
+    acquire_timeout: float = 5.0,
+    *,
+    request: Any | None = None,
+) -> AsyncGenerator[Any, None]:
+    """공개 pool.acquire() CM 기반 타임아웃·취소·모든 FastAPI dependency_overrides 형태 호환 커넥션 획득."""
+    if request is not None:
+        override = request.app.dependency_overrides.get(get_db)
+        if override is not None:
+            res = override()
+            if inspect.isasyncgen(res):
+                async with contextlib.aclosing(res) as gen:
+                    yield await anext(gen)
+                return
+            if inspect.isgenerator(res):
+                with contextlib.closing(res) as gen:
+                    yield next(gen)
+                return
+            if hasattr(res, "__aenter__"):
+                async with res as conn:
+                    yield conn
+                return
+            if inspect.isawaitable(res):
+                yield await res
+                return
+            yield res
+            return
 
-    async with pool.acquire() as conn:
+    if pool is None:
+        async with _db_init_lock:
+            if pool is None:
+                try:
+                    await init_db_pool()
+                except Exception as exc:
+                    logger.error("DB 커넥션 풀 획득 실패: %s", type(exc).__name__)
+                    raise AppException(ErrorCode.SERVICE_UNAVAILABLE, "데이터베이스 연결을 사용할 수 없습니다.") from exc
+
+    cm = pool.acquire()
+    try:
+        async with asyncio.timeout(acquire_timeout):
+            conn = await cm.__aenter__()
+    except TimeoutError as exc:
+        raise AppException(ErrorCode.SERVICE_UNAVAILABLE, "데이터베이스 연결 대기 시간이 초과되었습니다.") from exc
+
+    exc_info: tuple[Any, Any, Any] = (None, None, None)
+    try:
         try:
             yield conn
+        except BaseException as exc:
+            exc_info = (type(exc), exc, exc.__traceback__)
+            raise
         finally:
             get_ac = getattr(conn, "get_autocommit", None)
             needs_reset = (not callable(get_ac)) or (not bool(get_ac()))
@@ -189,16 +238,26 @@ async def get_db() -> AsyncGenerator[Any, None]:
                     await conn.autocommit(True)
                 except Exception:  # noqa: BLE001
                     safe_close_connection(conn)
+    finally:
+        await cm.__aexit__(*exc_info)
+
+
+async def get_db() -> AsyncGenerator[Any, None]:
+    """요청 단위 MySQL 커넥션 의존성 (종료 시 미완료 트랜잭션 롤백 및 autocommit 복구)."""
+    async with acquire_db() as conn:
+        yield conn
 
 
 async def get_redis() -> AsyncGenerator[StrictRedisWrapper, None]:
     """요청 단위 Fail-Closed StrictRedisWrapper 의존성."""
     if redis_client is None:
-        try:
-            await init_redis_pool()
-        except Exception as exc:
-            logger.error("Redis 커넥션 풀 초기화 실패: %s", type(exc).__name__)
-            raise RedisUnavailableError("Redis 연결을 초기화할 수 없습니다.") from exc
+        async with _redis_init_lock:
+            if redis_client is None:
+                try:
+                    await init_redis_pool()
+                except Exception as exc:
+                    logger.error("Redis 커넥션 풀 초기화 실패: %s", type(exc).__name__)
+                    raise RedisUnavailableError("Redis 연결을 초기화할 수 없습니다.") from exc
 
     yield StrictRedisWrapper(
         redis_client,

@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import json
 import logging
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
@@ -71,6 +72,8 @@ CRITICAL_AUDIT_ACTIONS = frozenset(
         AuditAction.SYSTEM_PURGE.value,
         AuditAction.STORAGE_GC.value,
         AuditAction.FILE_DOWNLOAD.value,
+        AuditAction.REGISTER.value,
+        AuditAction.AUDIT_LOG_VIEW.value,
     }
 )
 
@@ -155,28 +158,37 @@ def compute_audit_integrity_sig(
     *,
     actor_uuid: str | None = None,
     actor_id: str | None = None,
+    actor_name: str | None = None,
     actor_role: str = "system",
     action_type: str,
     target_type: str,
     target_id: str | None = None,
+    target_name: str | None = None,
     ip_address: str | None = None,
     details: dict[str, Any] | None = None,
+    created_at: str | None = None,
+    version: int = 2,
 ) -> str:
     """감사 로그 행의 위·변조 탐지용 HMAC-SHA256 무결성 서명(hex)을 계산합니다."""
     payload_details = {
         k: v for k, v in (details or {}).items() if k != "_integrity"
     }
+    body: dict[str, Any] = {
+        "actor_uuid": actor_uuid,
+        "actor_id": actor_id,
+        "actor_role": actor_role,
+        "action_type": action_type,
+        "target_type": target_type,
+        "target_id": target_id,
+        "ip_address": ip_address,
+        "details": payload_details,
+    }
+    if version >= 2:
+        body["actor_name"] = actor_name
+        body["target_name"] = target_name
+        body["created_at"] = created_at
     canonical = json.dumps(
-        {
-            "actor_uuid": actor_uuid,
-            "actor_id": actor_id,
-            "actor_role": actor_role,
-            "action_type": action_type,
-            "target_type": target_type,
-            "target_id": target_id,
-            "ip_address": ip_address,
-            "details": payload_details,
-        },
+        body,
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
@@ -190,7 +202,7 @@ def compute_audit_integrity_sig(
 
 
 def verify_audit_log_integrity(row: dict[str, Any]) -> bool:
-    """감사 로그 레코드의 `_integrity.sig` HMAC-SHA256 서명을 상수시간 검증합니다."""
+    """감사 로그 레코드의 `_integrity.sig` HMAC-SHA256 서명을 상수시간 검증합니다 (v=1 레거시 호환)."""
     raw_details = row.get("details")
     details_dict: dict[str, Any] | None = None
     if isinstance(raw_details, dict):
@@ -213,15 +225,28 @@ def verify_audit_log_integrity(row: dict[str, Any]) -> bool:
     if integrity.get("alg") != "HMAC-SHA256" or not isinstance(stored_sig, str) or not stored_sig:
         return False
 
+    sig_version = int(integrity.get("v") or 1)
+    raw_created_at = row.get("created_at")
+    created_at_str: str | None = None
+    if isinstance(raw_created_at, datetime):
+        aware = raw_created_at.replace(tzinfo=UTC) if raw_created_at.tzinfo is None else raw_created_at.astimezone(UTC)
+        created_at_str = aware.replace(microsecond=0).strftime("%Y-%m-%d %H:%M:%S")
+    elif isinstance(raw_created_at, str) and raw_created_at.strip():
+        created_at_str = raw_created_at.strip()
+
     expected_sig = compute_audit_integrity_sig(
         actor_uuid=row.get("actor_uuid"),
         actor_id=row.get("actor_id"),
+        actor_name=row.get("actor_name"),
         actor_role=str(row.get("actor_role") or "system"),
         action_type=str(row.get("action_type") or ""),
         target_type=str(row.get("target_type") or ""),
         target_id=str(row["target_id"]) if row.get("target_id") is not None else None,
+        target_name=row.get("target_name"),
         ip_address=str(row["ip_address"]) if row.get("ip_address") is not None else None,
         details=details_dict,
+        created_at=created_at_str,
+        version=sig_version,
     )
     return hmac.compare_digest(stored_sig, expected_sig)
 
@@ -267,17 +292,22 @@ async def write_audit_log(
         else:
             details_dict = {"value": str(redacted)}
 
+    created_at_utc = datetime.now(UTC).replace(microsecond=0).strftime("%Y-%m-%d %H:%M:%S")
     sig = compute_audit_integrity_sig(
         actor_uuid=actor_uuid,
         actor_id=actor_id_str,
+        actor_name=actor_name_str,
         actor_role=actor_role_str,
         action_type=action_type_str,
         target_type=target_type_str,
         target_id=target_id_str,
+        target_name=target_name_str,
         ip_address=ip_address_str,
         details=details_dict,
+        created_at=created_at_utc,
+        version=2,
     )
-    details_dict["_integrity"] = {"alg": "HMAC-SHA256", "sig": sig}
+    details_dict["_integrity"] = {"alg": "HMAC-SHA256", "v": 2, "sig": sig}
     details_json = json.dumps(details_dict, ensure_ascii=False, default=str)
 
     sql = """
@@ -288,7 +318,7 @@ async def write_audit_log(
         ) VALUES (
             %s, %s, %s, %s,
             %s, %s, %s, %s,
-            %s, %s, NOW()
+            %s, %s, %s
         )
     """
     try:
@@ -306,6 +336,7 @@ async def write_audit_log(
                     target_name_str,
                     ip_address_str,
                     details_json,
+                    created_at_utc,
                 ),
             )
     except Exception as exc:

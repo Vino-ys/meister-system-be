@@ -223,7 +223,7 @@ async def test_item6_admin_reset_password_notify_email_and_graceful_fallback(
 
     monkeypatch.setattr(system_mod, "send_email", fake_send_email)
 
-    # 1) 기본값(notify_email=True): 메일 발송 및 email_notified=True
+    # 1) 기본값(notify_email=True, include_temp_password_in_email=False): 안내 메일 발송 및 평문 임시 비밀번호 미노출
     r1 = await api_client.post(
         f"/api/v2/admin/users/{stu_uuid}/reset-password",
         headers={"Authorization": f"Bearer {adm_tok}"},
@@ -232,7 +232,7 @@ async def test_item6_admin_reset_password_notify_email_and_graceful_fallback(
     assert r1.json()["data"]["email_notified"] is True
     assert len(sent_calls) == 1
     assert sent_calls[0]["to"] == "student21@bssm.hs.kr"
-    assert r1.json()["data"]["temp_password"] in sent_calls[0]["text"]
+    assert r1.json()["data"]["temp_password"] not in sent_calls[0]["text"]
 
     # 2) notify_email=False: 메일 미발송 및 email_notified=False
     r2 = await api_client.post(

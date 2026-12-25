@@ -21,7 +21,7 @@ from core.audit import AuditAction, record_audit_log
 from core.authorization import Actor, authorize_file_ownership, get_current_user, http_bearer
 from core.circuit_breaker import StrictRedisWrapper
 from core.config import get_settings
-from core.database import get_db, get_redis
+from core.database import acquire_db, get_db, get_redis
 from core.exceptions import AppException, ErrorCode
 from core.security import (
     TokenPurpose,
@@ -416,7 +416,6 @@ async def download_with_ticket(
     file_path: str,
     request: Request,
     ticket: str = Query(..., min_length=1, description="60초 일회용 다운로드 티켓"),
-    conn: Any = Depends(get_db),
     redis: StrictRedisWrapper = Depends(get_redis),
 ) -> StreamingResponse:
     """[STOR-03] IP Rate Limit + Redis Lua 원자적 1회 소비 티켓 검증 후 파일 스트리밍 다운로드."""
@@ -444,48 +443,66 @@ async def download_with_ticket(
         except ValueError:
             ticket_iat = None
 
-    # L-02: 티켓 발급 후 로그아웃·전역 세션 폐기(token_exempt 포함) 재검증
+    # L-02: 티켓 발급 후 로그아웃·전역 세션 폐기(token_exempt 포함) 및 유휴 만료 재검증
     if ticket_uuid:
-        await _check_revocation_in_redis(
+        _, _, _, last_active_raw = await _check_revocation_in_redis(
             redis,
             user_uuid=ticket_uuid,
             jti=ticket_jti,
             iat=ticket_iat,
         )
+        cfg_idle = get_settings().SESSION_IDLE_TIMEOUT_MINUTES
+        if cfg_idle > 0 and ticket_jti:
+            if last_active_raw is not None:
+                last_str = (
+                    last_active_raw.decode("utf-8") if isinstance(last_active_raw, bytes) else str(last_active_raw)
+                ).strip()
+                try:
+                    last_ts = float(last_str)
+                except ValueError as exc:
+                    raise AppException(ErrorCode.UNAUTHORIZED) from exc
+                if not math.isfinite(last_ts):
+                    raise AppException(ErrorCode.UNAUTHORIZED)
+            else:
+                last_ts = ticket_iat if ticket_iat is not None else time.time()
+            if time.time() - last_ts > cfg_idle * 60:
+                raise AppException(ErrorCode.UNAUTHORIZED, "일정 시간 동안 활동이 없어 세션이 만료되었습니다.")
 
     # L-02: 관리자 다운로드 티켓 소비 시에도 ADMIN_ALLOWED_IPS 재검증
     cfg = get_settings()
     if ticket_role == "admin" and cfg.ADMIN_ALLOWED_IPS and not is_ip_in_allowlist(client_ip, cfg.ADMIN_ALLOWED_IPS):
-        await record_audit_log(
-            conn,
-            actor={
-                "uuid": ticket_uuid or None,
-                "id": ticket_data.get("actor_id"),
-                "role": ticket_role,
-            },
-            action_type=AuditAction.ADMIN_IP_DENIED,
-            target_type="admin_access",
-            target_id=request.url.path,
-            ip_address=client_ip,
-            details={"path": request.url.path, "method": request.method},
-        )
+        async with acquire_db(request=request) as conn:
+            await record_audit_log(
+                conn,
+                actor={
+                    "uuid": ticket_uuid or None,
+                    "id": ticket_data.get("actor_id"),
+                    "role": ticket_role,
+                },
+                action_type=AuditAction.ADMIN_IP_DENIED,
+                target_type="admin_access",
+                target_id=request.url.path,
+                ip_address=client_ip,
+                details={"path": request.url.path, "method": request.method},
+            )
         raise AppException(
             ErrorCode.FORBIDDEN,
             "허용되지 않은 IP 주소에서는 관리자 기능에 접근할 수 없습니다.",
         )
-    await record_audit_log(
-        conn,
-        actor={
-            "uuid": ticket_data.get("uuid"),
-            "id": ticket_data.get("actor_id"),
-            "role": ticket_data.get("role") or "system",
-        },
-        action_type=AuditAction.FILE_DOWNLOAD,
-        target_type="uploads",
-        target_id=ticket_data.get("file_path") or file_path,
-        ip_address=client_ip,
-        details={"reason": ticket_data.get("reason")},
-    )
+    async with acquire_db(request=request) as conn:
+        await record_audit_log(
+            conn,
+            actor={
+                "uuid": ticket_data.get("uuid"),
+                "id": ticket_data.get("actor_id"),
+                "role": ticket_data.get("role") or "system",
+            },
+            action_type=AuditAction.FILE_DOWNLOAD,
+            target_type="uploads",
+            target_id=ticket_data.get("file_path") or file_path,
+            ip_address=client_ip,
+            details={"reason": ticket_data.get("reason")},
+        )
     norm_target = (
         str(ticket_data.get("file_path") or file_path)
         .strip()

@@ -26,7 +26,7 @@ from core.audit import AuditAction, record_audit_log, verify_audit_log_integrity
 from core.authorization import Actor, get_current_user, require_roles
 from core.circuit_breaker import StrictRedisWrapper
 from core.config import get_settings
-from core.database import get_db, get_redis, restore_autocommit_or_close, rollback_or_close
+from core.database import acquire_db, get_db, get_redis, restore_autocommit_or_close, rollback_or_close
 from core.email import send_email, validate_email_format
 from core.exceptions import AppException, ErrorCode, RedisUnavailableError
 from core.pagination import build_page_metadata
@@ -95,59 +95,61 @@ async def admin_reset_password(
     request: Request,
     req: AdminResetPasswordRequest | None = Body(default=None),
     actor: Actor = Depends(require_roles("admin")),
-    conn: Any = Depends(get_db),
     redis: StrictRedisWrapper = Depends(get_redis),
 ) -> dict[str, Any]:
     """[AUTH-12] 관리자 비밀번호 강제 초기화 (must_change_password=TRUE, 전역 세션 무효화, 선택적 이메일 알림)."""
     client_ip = get_client_ip(request)
     await check_rate_limit(redis, f"rl:admin_reset_pw:{actor.uuid}", limit=20, window_seconds=60)
     notify_email = req.notify_email if req is not None else True
-    include_temp_password_in_email = req.include_temp_password_in_email if req is not None else True
+    include_temp_password_in_email = req.include_temp_password_in_email if req is not None else False
 
-    async with conn.cursor(**_cursor_kwargs()) as cur:
+    async with acquire_db(request=request) as conn, conn.cursor(**_cursor_kwargs()) as cur:
         await cur.execute(
-            "SELECT uuid, id, email FROM users WHERE uuid = %s AND is_deleted = FALSE LIMIT 1",
+            "SELECT uuid, id, email, role FROM users WHERE uuid = %s AND is_deleted = FALSE LIMIT 1",
             (user_uuid,),
         )
         target = await cur.fetchone()
     if not target:
         raise AppException(ErrorCode.USER_NOT_FOUND, "대상 사용자를 찾을 수 없습니다.")
+    if int(target["role"]) == 2 and str(target["uuid"]) != actor.uuid:
+        raise AppException(ErrorCode.FORBIDDEN, "다른 관리자 계정의 비밀번호는 강제 초기화할 수 없습니다.")
 
     temp_pw = _generate_temp_password(12, username=target["id"], email=target.get("email"))
     pw_hash = await hash_password(temp_pw)
 
     await redis.ping()
-    await conn.autocommit(False)
-    try:
-        async with conn.cursor(**_cursor_kwargs()) as cur:
-            await cur.execute(
-                """
-                UPDATE users
-                SET password = %s,
-                    must_change_password = TRUE,
-                    password_reset_by = %s
-                WHERE uuid = %s AND is_deleted = FALSE
-                """,
-                (pw_hash, actor.uuid, user_uuid),
-            )
+    async with acquire_db(request=request) as conn:
+        await conn.autocommit(False)
+        try:
+            async with conn.cursor(**_cursor_kwargs()) as cur:
+                await cur.execute(
+                    """
+                    UPDATE users
+                    SET password = %s,
+                        must_change_password = TRUE,
+                        password_reset_by = %s
+                    WHERE uuid = %s AND is_deleted = FALSE
+                    """,
+                    (pw_hash, actor.uuid, user_uuid),
+                )
 
-        await record_audit_log(
-            conn,
-            actor=actor,
-            action_type=AuditAction.ADMIN_RESET_PASSWORD,
-            target_type="users",
-            target_id=user_uuid,
-            target_name=target["id"],
-            ip_address=client_ip,
-            details={"notify_email": notify_email},
-        )
-        await revoke_all_user_tokens(redis, user_uuid)
-        await conn.commit()
-    except BaseException:
-        await rollback_or_close(conn)
-        raise
-    finally:
-        await restore_autocommit_or_close(conn)
+            await record_audit_log(
+                conn,
+                actor=actor,
+                action_type=AuditAction.ADMIN_RESET_PASSWORD,
+                target_type="users",
+                target_id=user_uuid,
+                target_name=target["id"],
+                ip_address=client_ip,
+                details={"notify_email": notify_email},
+            )
+            await revoke_all_user_tokens(redis, user_uuid)
+            await conn.commit()
+        except BaseException:
+            await rollback_or_close(conn)
+            raise
+        finally:
+            await restore_autocommit_or_close(conn)
 
     try:
         await redis.delete(f"login_lockout:{user_uuid}", f"login_fail:{user_uuid}")
@@ -224,7 +226,20 @@ def _kst_day_bounds_utc(day: date) -> tuple[str, str]:
 
 
 _PII_TARGET_NAME_TYPES = frozenset(
-    {"users", "user", "students", "student", "teachers", "teacher", "submission", "volunteer_plan", "volunteer_record"}
+    {
+        "users",
+        "user",
+        "students",
+        "student",
+        "teachers",
+        "teacher",
+        "submission",
+        "submissions",
+        "volunteer_plan",
+        "volunteer_plans",
+        "volunteer_record",
+        "volunteer_records",
+    }
 )
 
 
@@ -437,13 +452,18 @@ async def run_storage_gc(
     summary["cleaned_files"].extend(export_summary["cleaned_files"])
     summary["expired_exports_found"] = export_summary["orphans_found"]
     summary["expired_exports_cleaned"] = export_summary["orphans_cleaned"]
+    audit_summary = {
+        **summary,
+        "cleaned_files_count": len(summary["cleaned_files"]),
+        "cleaned_files": summary["cleaned_files"][:50],
+    }
     await record_audit_log(
         conn,
         actor=actor,
         action_type=AuditAction.STORAGE_GC,
         target_type="storage",
         ip_address=get_client_ip(request),
-        details=summary,
+        details=audit_summary,
     )
     return SrFormat.ok(
         data=summary,
@@ -482,6 +502,7 @@ async def _purge_expired_student_in_tx(
     await cur.execute("DELETE FROM merits WHERE student_id = %s", (sid,))
     await cur.execute("DELETE FROM student_academic_records WHERE student_id = %s", (sid,))
     await cur.execute("DELETE FROM student_certification_snapshots WHERE student_id = %s", (sid,))
+    await cur.execute("DELETE FROM certification_awards WHERE student_id = %s", (sid,))
     await cur.execute(
         """
         UPDATE promotion_batch_items
@@ -615,27 +636,6 @@ async def purge_soft_deleted_records(
                                 files_to_unlink.append(str(fp_row["file_path"]))
 
                     await cur.execute(
-                        "SELECT COUNT(*) AS cnt FROM submissions WHERE is_deleted = TRUE AND updated_at < DATE_SUB(NOW(), INTERVAL %s DAY)",
-                        (req.retention_days,),
-                    )
-                    results["deleted_submissions"] = int((await cur.fetchone() or {}).get("cnt", 0))
-                    await cur.execute(
-                        "SELECT COUNT(*) AS cnt FROM volunteer_plans WHERE is_deleted = TRUE AND updated_at < DATE_SUB(NOW(), INTERVAL %s DAY)",
-                        (req.retention_days,),
-                    )
-                    results["deleted_volunteer_plans"] = int((await cur.fetchone() or {}).get("cnt", 0))
-                    await cur.execute(
-                        "SELECT COUNT(*) AS cnt FROM volunteer_records WHERE is_deleted = TRUE AND updated_at < DATE_SUB(NOW(), INTERVAL %s DAY)",
-                        (req.retention_days,),
-                    )
-                    results["deleted_volunteer_records"] = int((await cur.fetchone() or {}).get("cnt", 0))
-                    await cur.execute(
-                        "SELECT COUNT(*) AS cnt FROM merits WHERE is_deleted = TRUE AND COALESCE(deleted_at, created_at) < DATE_SUB(NOW(), INTERVAL %s DAY)",
-                        (req.retention_days,),
-                    )
-                    results["deleted_merits"] = int((await cur.fetchone() or {}).get("cnt", 0))
-
-                    await cur.execute(
                         """
                         DELETE sl FROM submissions_logs sl
                         JOIN submissions s ON sl.submission_id = s.submission_id
@@ -647,14 +647,17 @@ async def purge_soft_deleted_records(
                         "DELETE FROM submissions WHERE is_deleted = TRUE AND updated_at < DATE_SUB(NOW(), INTERVAL %s DAY)",
                         (req.retention_days,),
                     )
+                    results["deleted_submissions"] = int(getattr(cur, "rowcount", 0) or 0)
                     await cur.execute(
                         "DELETE FROM volunteer_records WHERE is_deleted = TRUE AND updated_at < DATE_SUB(NOW(), INTERVAL %s DAY)",
                         (req.retention_days,),
                     )
+                    results["deleted_volunteer_records"] = int(getattr(cur, "rowcount", 0) or 0)
                     await cur.execute(
                         "DELETE FROM volunteer_plans WHERE is_deleted = TRUE AND updated_at < DATE_SUB(NOW(), INTERVAL %s DAY)",
                         (req.retention_days,),
                     )
+                    results["deleted_volunteer_plans"] = int(getattr(cur, "rowcount", 0) or 0)
                     await cur.execute(
                         """
                         DELETE ml FROM merits_log ml
@@ -667,6 +670,7 @@ async def purge_soft_deleted_records(
                         "DELETE FROM merits WHERE is_deleted = TRUE AND COALESCE(deleted_at, created_at) < DATE_SUB(NOW(), INTERVAL %s DAY)",
                         (req.retention_days,),
                     )
+                    results["deleted_merits"] = int(getattr(cur, "rowcount", 0) or 0)
 
                 if include_expired:
                     # TOCTOU 방지: 트랜잭션 내부에서 FOR UPDATE로 만료 학생 재조회
@@ -708,7 +712,10 @@ async def purge_soft_deleted_records(
             await restore_autocommit_or_close(conn)
 
         for suuid in purged_uuids:
-            await revoke_all_user_tokens(redis, suuid)
+            try:
+                await revoke_all_user_tokens(redis, suuid)
+            except (RedisUnavailableError, OSError, TimeoutError, RuntimeError) as exc:
+                logger.error("만료 학생 파기 후 세션 무효화 실패 (uuid=%s, err=%s)", suuid, type(exc).__name__)
 
         results["deleted_files"] = await delete_upload_files_safely(files_to_unlink)
 
@@ -790,7 +797,10 @@ async def purge_expired_graduates(
             await restore_autocommit_or_close(conn)
 
         for suuid in purged_uuids:
-            await revoke_all_user_tokens(redis, suuid)
+            try:
+                await revoke_all_user_tokens(redis, suuid)
+            except (RedisUnavailableError, OSError, TimeoutError, RuntimeError) as exc:
+                logger.error("졸업생 파기 후 세션 무효화 실패 (uuid=%s, err=%s)", suuid, type(exc).__name__)
 
         deleted_files = await delete_upload_files_safely(files_to_unlink)
 

@@ -34,7 +34,7 @@ from core.exceptions import (
     RedisUnavailableError,
     error_json_response,
 )
-from core.security import is_trusted_proxy
+from core.security import TokenPurpose, decode_token, is_trusted_proxy
 
 logger = logging.getLogger("meister.middleware")
 
@@ -92,12 +92,36 @@ class SensitiveLogFilter(logging.Filter):
         return True
 
 
+_LOG_FACTORY_INSTALLED = False
+
+
 def register_sensitive_log_filters() -> None:
-    """Part D 임포트 여부와 무관하게 Core 기동 시점에 민감 요청 로그 마스킹 필터를 등록합니다."""
-    for name in ("httpx", "uvicorn.access", "meister", "meister.middleware"):
+    """하위 로거/Uvicorn 핸들러 구성과 무관하게 전역 LogRecordFactory로 마스킹 및 request_id를 적용합니다."""
+    global _LOG_FACTORY_INSTALLED
+    if not _LOG_FACTORY_INSTALLED:
+        prev_factory = logging.getLogRecordFactory()
+
+        def _sanitizing_factory(*args: Any, **kwargs: Any) -> logging.LogRecord:
+            record = prev_factory(*args, **kwargs)
+            record.request_id = request_id_ctx.get("-")
+            if isinstance(record.msg, str):
+                record.msg = _redact_log_value(record.msg)
+            if isinstance(record.args, tuple):
+                record.args = tuple(_redact_log_value(value) for value in record.args)
+            elif isinstance(record.args, dict):
+                record.args = {k: _redact_log_value(v) for k, v in record.args.items()}
+            return record
+
+        logging.setLogRecordFactory(_sanitizing_factory)
+        _LOG_FACTORY_INSTALLED = True
+
+    for name in ("httpx", "uvicorn", "uvicorn.access", "meister", "meister.middleware"):
         target_logger = logging.getLogger(name)
         if not any(isinstance(f, SensitiveLogFilter) for f in target_logger.filters):
             target_logger.addFilter(SensitiveLogFilter())
+        for handler in target_logger.handlers:
+            if not any(isinstance(f, SensitiveLogFilter) for f in handler.filters):
+                handler.addFilter(SensitiveLogFilter())
 
 
 class RequestIdLogFilter(logging.Filter):
@@ -200,6 +224,8 @@ _UPLOAD_BODY_PATHS = _ACCOUNT_UPLOAD_PATHS | frozenset(
         "/api/v2/volunteer/records/upload-excel",
     }
 )
+_SUBMISSION_RESUBMIT_PATH_RE = re.compile(r"^/api/v2/submissions/[1-9][0-9]{0,9}/resubmit$")
+_PRE_AUTH_UPLOAD_PATHS = frozenset({"/api/v2/submissions", "/api/v2/submissions/excel"})
 
 
 class _BodyTooLargeError(Exception):
@@ -209,7 +235,9 @@ class _BodyTooLargeError(Exception):
 def _resolve_body_limit(method: str, path: str) -> int:
     norm_path = path.rstrip("/") or "/"
     if method.upper() == "POST" and (
-        norm_path in _UPLOAD_BODY_PATHS or norm_path == "/api/v2/admin/promotions/assignments/upload"
+        norm_path in _UPLOAD_BODY_PATHS
+        or norm_path == "/api/v2/admin/promotions/assignments/upload"
+        or _SUBMISSION_RESUBMIT_PATH_RE.match(norm_path) is not None
     ):
         if norm_path in _ACCOUNT_UPLOAD_PATHS:
             # Allow multipart headers and fields in addition to the 2 MiB workbook.
@@ -232,6 +260,31 @@ class RequestBodyLimitMiddleware:
         method = str(scope.get("method") or "GET").upper()
         path = str(scope.get("path") or "/")
         limit = _resolve_body_limit(method, path)
+        norm_path = path.rstrip("/") or "/"
+
+        # register_middlewares() LIFO 순서상 CORSMiddleware가 최외곽이므로 조기 401/413 응답에도 CORS 헤더가 유지됩니다.
+        # UploadGuardRoute/PlanGuardRoute 미적용 업로드 경로는 본문 수신 전 무상태 JWT 서명/만료를 선검증합니다.
+        if method == "POST" and (
+            norm_path in _PRE_AUTH_UPLOAD_PATHS or _SUBMISSION_RESUBMIT_PATH_RE.match(norm_path) is not None
+        ):
+            auth_raw = ""
+            for h_key, h_val in scope.get("headers") or []:
+                if h_key.lower() == b"authorization":
+                    auth_raw = h_val.decode("latin-1", errors="ignore").strip()
+                    break
+            scheme, _, token = auth_raw.partition(" ")
+            try:
+                if scheme.lower() != "bearer" or not token.strip():
+                    raise AppException(ErrorCode.UNAUTHORIZED)
+                decode_token(token.strip(), TokenPurpose.ACCESS)
+            except AppException as exc:
+                resp = error_json_response(
+                    status_code=exc.status_code,
+                    code=exc.error_code,
+                    message=exc.message,
+                )
+                await resp(scope, receive, send)
+                return
 
         content_length_raw: str | None = None
         for h_key, h_val in scope.get("headers") or []:

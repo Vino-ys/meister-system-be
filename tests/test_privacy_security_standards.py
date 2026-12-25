@@ -222,6 +222,8 @@ def test_article7_and_6_production_config_fail_fast() -> None:
         "CORS_ORIGINS": "https://meister.bssm.hs.kr",
         "EMAIL_PROVIDER": "smtp",
         "SMTP_PORT": "587",
+        "SMTP_USER": "noreply@bssm.hs.kr",
+        "SMTP_PASSWORD": "StrongSmtpPassword123!",
     }
 
     # 허용되지 않은 DATABASE_SSL_MODE

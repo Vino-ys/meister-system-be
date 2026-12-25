@@ -239,6 +239,7 @@ def create_refresh_token(
     *,
     jti: str | None = None,
     expires_delta: timedelta | None = None,
+    extra_claims: dict[str, Any] | None = None,
 ) -> str:
     """Refresh Token (HS256, purpose='refresh', 기본 14일)을 발급합니다."""
     cfg = get_settings()
@@ -251,6 +252,10 @@ def create_refresh_token(
         "iat": now_ts,
         "exp": int(now_ts + ttl.total_seconds()),
     }
+    if extra_claims:
+        for k, v in extra_claims.items():
+            if k not in ("sub", "jti", "purpose", "iat", "exp"):
+                payload[k] = v
     return jwt.encode(payload, cfg.JWT_SECRET_KEY, algorithm=cfg.JWT_ALGORITHM)
 
 
@@ -662,14 +667,25 @@ async def consume_one_time_key(redis: Any, key: str) -> str | None:
     return raw.decode("utf-8") if isinstance(raw, bytes) else str(raw)
 
 
-async def touch_session_activity(redis: Any, jti: str, ttl_seconds: int) -> None:
+async def touch_session_activity(
+    redis: Any,
+    jti: str,
+    ttl_seconds: int,
+    *,
+    sid: str | None = None,
+) -> None:
     """유휴 세션 타임아웃 슬라이딩 윈도우용 최종 활동 시각을 Redis에 갱신합니다."""
+    now_str = str(_current_timestamp_float())
     if jti and ttl_seconds > 0:
         await redis.setex(
             f"session_last_active:{jti}",
             int(ttl_seconds),
-            str(_current_timestamp_float()),
+            now_str,
         )
+    if sid:
+        cfg = get_settings()
+        family_ttl = max(int(ttl_seconds), cfg.REFRESH_TOKEN_EXPIRE_DAYS * 86400)
+        await redis.setex(f"session_family_last_active:{sid}", family_ttl, now_str)
 
 
 async def blacklist_token(redis: Any, jti: str, ttl_seconds: int) -> None:

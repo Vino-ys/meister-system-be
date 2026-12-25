@@ -285,7 +285,7 @@ async def test_h02_admin_allowed_ips_on_login_refresh_and_register(
         }
     )
     try:
-        # 1) 비인가 IP 관리자 로그인: 비밀번호 일치/불일치 모두 동일 403 차단
+        # 1) 비인가 IP 관리자 로그인: 열거 오라클 방지를 위해 비밀번호 일치/불일치 모두 동일 401 차단 + ADMIN_IP_DENIED 감사 기록
         r_good_pw = await api_client.post(
             "/api/v2/auth/login",
             json={"username": "admin01", "password": "AdminPass123!"},
@@ -294,8 +294,8 @@ async def test_h02_admin_allowed_ips_on_login_refresh_and_register(
             "/api/v2/auth/login",
             json={"username": "admin01", "password": "WrongPassword!9"},
         )
-        assert r_good_pw.status_code == 403
-        assert r_bad_pw.status_code == 403
+        assert r_good_pw.status_code == 401
+        assert r_bad_pw.status_code == 401
         denied_logs = [log for log in db_state.system_audit_logs if log["action_type"] == AuditAction.ADMIN_IP_DENIED.value]
         assert len(denied_logs) >= 2
 
@@ -456,6 +456,8 @@ def test_m01_infra_env_audit_key_derivation_and_prod_tls() -> None:
         "CORS_ORIGINS": "https://meister.bssm.hs.kr",
         "EMAIL_PROVIDER": "smtp",
         "SMTP_PORT": "587",
+        "SMTP_USER": "noreply@bssm.hs.kr",
+        "SMTP_PASSWORD": "StrongSmtpPassword123!",
     }
 
     # AUDIT_HMAC_KEY == JWT_SECRET_KEY 차단
