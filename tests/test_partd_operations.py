@@ -156,7 +156,7 @@ def test_stats_pdf_korean_text_and_page_boundary():
 
 @pytest.mark.security
 @pytest.mark.parametrize("provider", ["openai", "gemini"])
-async def test_advice_allowlist_and_fallback(monkeypatch, provider):
+async def test_advice_allowlist_and_fallback(monkeypatch, provider, redis_wrapper):
     config = SimpleNamespace(
         AI_PROVIDER=provider, AI_MODEL="test-model", OPENAI_API_KEY="test", GEMINI_API_KEY="test", AI_TIMEOUT_SECONDS=1
     )
@@ -176,10 +176,10 @@ async def test_advice_allowlist_and_fallback(monkeypatch, provider):
 
     monkeypatch.setattr(advice_provider, "safe_http_request", request)
     focus = advice_provider.topics("봉사 secret@example.org")
-    result = await advice_provider.advise({"reply": "답변"}, "reply", "상담", focus)
+    result = await advice_provider.advise({"reply": "답변"}, "reply", "상담", focus, redis=redis_wrapper, uid="test")
     assert not result["fallback_used"] and "안내" in result["reply"]
     monkeypatch.setattr(advice_provider, "safe_http_request", AsyncMock(side_effect=TimeoutError))
-    result = await advice_provider.advise({"reply": "답변"}, "reply", "상담", focus)
+    result = await advice_provider.advise({"reply": "답변"}, "reply", "상담", focus, redis=redis_wrapper, uid="test")
     assert result["fallback_used"] and result["reply"] == "답변"
 
 

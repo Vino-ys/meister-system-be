@@ -55,6 +55,10 @@ async def operation(actor, ip, action, kind, target=None, details=None):
         async with plan_database() as conn, plan_transaction(conn), conn.cursor(cursor=DictCursor) as cur:
             # The request may have spent time outside a DB session parsing a roster or waiting on an API.
             # Job completion must still be recorded if the initiating account was disabled.
+            if action == "AI_CHAT_SAVE":
+                # Serialize history retention per account, including concurrent new conversations.
+                await cur.execute("SELECT uuid FROM users WHERE uuid=%s FOR UPDATE", (actor.uuid,))
+                await cur.fetchone()
             if action not in {"TASK_SUCCESS", "TASK_FAILED"}:
                 await lock_actor(conn, actor)
             if actor.role == "teacher" and action in {"AI_TEACHER_CHAT", "AI_CHAT_SAVE", "AI_RECOMMEND"}:

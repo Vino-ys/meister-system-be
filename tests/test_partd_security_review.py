@@ -1,4 +1,5 @@
 import logging
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from time import time
 from types import SimpleNamespace
@@ -8,9 +9,19 @@ import pytest
 from starlette.requests import Request
 
 from core.exceptions import AppException, ErrorCode
-from core.security import consume_download_ticket, create_download_ticket
+from core.security import consume_download_ticket, create_download_ticket, verify_password
 from routers import accounts
-from services import anomalies, operation_logs, partd_dates, partd_sessions, promotions
+from services import (
+    account_imports,
+    advice_provider,
+    anomalies,
+    operation_logs,
+    partd_dates,
+    partd_sessions,
+    promotions,
+    tasks,
+)
+from services import accounts as account_service
 
 pytestmark = pytest.mark.security
 
@@ -66,18 +77,21 @@ async def test_export_requires_original_session_and_one_time_binding(redis_wrapp
 
 
 @pytest.mark.parametrize("kind", ["TRANSFER_OUT", "DROP_OUT", "GRADUATE", "LEAVE", "PROMOTE"])
-async def test_departure_revokes_access_and_refresh(redis_wrapper, kind):
+async def test_only_departures_are_queued_for_post_commit_revocation(kind, monkeypatch):
     cur = AsyncMock()
-    await redis_wrapper.sadd("user_refresh_jtis:s", "r")
-    await redis_wrapper.setex("refresh_token:s:r", 60, "ok")
-    leaving = kind in {"TRANSFER_OUT", "DROP_OUT"}
-    assert await promotions.deactivate_departing_student(cur, redis_wrapper, "s", kind) is leaving
-    assert bool(await redis_wrapper.get("user_token_revoked_at:s")) is leaving
-    assert (await redis_wrapper.get("refresh_token:s:r") is None) is leaving
-    if leaving:
-        cur.execute.assert_awaited_once_with("UPDATE users SET is_deleted=TRUE WHERE uuid=%s AND role=0", ("s",))
-    else:
-        cur.execute.assert_not_awaited()
+    monkeypatch.setattr(promotions, "save_graduation", AsyncMock())
+    item = {
+        "student_uid": "a",
+        "change_type": kind,
+        "next_grade": 2,
+        "next_class": 1,
+        "next_number": 1,
+        "next_department": None,
+    }
+    _, pending = await promotions.apply_students(
+        cur, {"a": {"uuid": "s", "student_id": 1, "record_id": 1}}, [item], 2, 2027, 3, "admin"
+    )
+    assert pending == (["s"] if kind in {"TRANSFER_OUT", "DROP_OUT"} else [])
 
 
 @pytest.mark.parametrize(
@@ -137,3 +151,96 @@ async def test_batch_forwards_request_to_import_audit(monkeypatch, actor, redis_
     monkeypatch.setattr(tasks.volunteer_imports, "confirm", confirm)
     assert await tasks.execute(actor, redis_wrapper, "192.0.2.9", body, None, request=request) == 1
     confirm.assert_awaited_once_with("db", actor, body.payload, redis_wrapper, request=request)
+
+
+async def test_import_placeholder_is_never_a_password():
+    marker = account_imports.INVITE_ONLY_MARKER
+    assert not await verify_password(marker, marker)
+
+
+@pytest.mark.parametrize("role,expected", [(2, ErrorCode.FORBIDDEN), (0, ErrorCode.SERVICE_UNAVAILABLE)])
+async def test_admin_protected_and_no_session_revocation_on_rollback(monkeypatch, actor, role, expected):
+    cur = AsyncMock()
+    cur.fetchone.return_value = {"uuid": "other", "role": role, "expired": False, "is_deleted": False}
+    revoke = AsyncMock()
+
+    @asynccontextmanager
+    async def failing_transaction(*args):
+        yield None, cur
+        raise AppException(ErrorCode.SERVICE_UNAVAILABLE)
+
+    monkeypatch.setattr(account_service, "operation", failing_transaction)
+    monkeypatch.setattr(account_service, "revoke_committed_sessions", revoke)
+    with pytest.raises(AppException) as err:
+        await account_service.change_state(actor, None, AsyncMock(), "other", "deactivate")
+    assert err.value.error_code == expected
+    assert cur.execute.await_count == (1 if role == 2 else 2)
+    revoke.assert_not_awaited()
+
+
+async def test_stale_worker_cannot_use_reassigned_slot(monkeypatch, actor):
+    redis = AsyncMock()
+    redis.eval.return_value = 0
+    execute = AsyncMock()
+    cur = AsyncMock()
+
+    @asynccontextmanager
+    async def finish(*args):
+        assert args[2] == "TASK_FAILED"
+        yield None, cur
+
+    monkeypatch.setattr(tasks, "execute", execute)
+    monkeypatch.setattr(tasks, "operation", finish)
+    await tasks.run(actor, redis, None, None, "old", "slot", request=None)
+    execute.assert_not_awaited()
+    assert redis.eval.await_args_list[0].args == (tasks.RENEW, 1, "slot", "old", tasks.LEASE_SECONDS)
+    redis.eval.assert_awaited_with(tasks.RELEASE, 1, "slot", "old")
+
+
+async def test_daily_ai_budget_per_user_and_global(monkeypatch, redis_wrapper):
+    monkeypatch.setattr(advice_provider, "USER_DAILY_CALLS", 1)
+    monkeypatch.setattr(advice_provider, "DAILY_CALLS", 2)
+    monkeypatch.setattr(advice_provider, "kst_today", lambda: date(2026, 12, 31))
+    reserve = advice_provider.reserve_call
+    assert await reserve(redis_wrapper, "openai", "u1")
+    assert not await reserve(redis_wrapper, "gemini", "u1")
+    assert await reserve(redis_wrapper, "gemini", "u2")
+    assert not await reserve(redis_wrapper, "openai", "u3")
+    monkeypatch.setattr(advice_provider, "kst_today", lambda: date(2027, 1, 1))
+    assert await reserve(redis_wrapper, "openai", "u1")
+
+
+async def test_ai_breaker_shared_across_users(monkeypatch, redis_wrapper):
+    cfg = SimpleNamespace(AI_PROVIDER="openai", AI_MODEL="test", OPENAI_API_KEY="test", AI_TIMEOUT_SECONDS=1)
+    monkeypatch.setattr(advice_provider, "get_settings", lambda: cfg)
+    monkeypatch.setattr(advice_provider, "FAILURES_PER_MINUTE", 2)
+    request = AsyncMock(side_effect=TimeoutError)
+    monkeypatch.setattr(advice_provider, "safe_http_request", request)
+    for uid in ("a", "b", "c"):
+        result = await advice_provider.advise({"reply": "내부"}, "reply", "상담", {}, redis=redis_wrapper, uid=uid)
+        assert result["fallback_used"] and result["reply"] == "내부"
+    assert request.await_count == 2
+    assert await redis_wrapper.get("ai:open:openai")
+    assert not await redis_wrapper.get("ai:open:gemini")
+
+
+async def test_account_redis_failure_is_reported_after_commit(monkeypatch, actor):
+    committed = False
+    cur = AsyncMock()
+    cur.fetchone.return_value = {"uuid": "other", "role": 0, "expired": False, "is_deleted": False}
+
+    @asynccontextmanager
+    async def transaction(*args):
+        nonlocal committed
+        yield None, cur
+        committed = True
+
+    async def fail(redis, uid):
+        assert committed and uid == "other"
+        raise AppException(ErrorCode.SERVICE_UNAVAILABLE)
+
+    monkeypatch.setattr(account_service, "operation", transaction)
+    monkeypatch.setattr(partd_sessions, "revoke_all_user_tokens", fail)
+    with pytest.raises(AppException) as err:
+        await account_service.change_state(actor, None, AsyncMock(), "other", "deactivate")
+    assert committed and err.value.status_code == 503

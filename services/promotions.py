@@ -8,10 +8,10 @@ from asyncmy.errors import IntegrityError
 
 from core.audit import AuditAction, record_audit_log
 from core.exceptions import AppException, ErrorCode
-from core.security import revoke_all_user_tokens
 from schemas.common import KST, now_kst_iso
 from schemas.promotions import Confirmed, Prepared, Preview, Reassign, Reassigned, Reviewed, StudentView, Uploaded
 from services.calculator import copy_criteria_from_year
+from services.partd_sessions import revoke_committed_sessions
 from services.promotion_db import transaction
 from services.promotion_roster import classify
 from services.promotion_snapshot import save_graduation
@@ -77,8 +77,8 @@ async def students(cur, source, target):
     await cur.execute(
         """SELECT s.student_id,s.student_uid,s.name,s.uuid,s.enrollment_status,
         s.admission_year,r.grade,r.`class` AS class_no,r.number,r.department,r.record_status,r.record_id
-        FROM students s LEFT JOIN student_academic_records r ON r.student_id=s.student_id AND r.year_id=%s
-        WHERE COALESCE(s.is_deleted,FALSE)=FALSE AND s.enrollment_status IN ('ENROLLED','RETAINED','LEAVE_OF_ABSENCE')
+        FROM students s LEFT JOIN users su ON su.uuid=s.uuid LEFT JOIN student_academic_records r ON r.student_id=s.student_id AND r.year_id=%s
+        WHERE COALESCE(s.is_deleted,FALSE)=FALSE AND COALESCE(su.is_deleted,FALSE)=FALSE AND s.enrollment_status IN ('ENROLLED','RETAINED','LEAVE_OF_ABSENCE')
         AND (r.record_status IN ('ACTIVE','RETAINED','TRANSFERRED_IN','LEAVE') OR r.record_id IS NULL)
         ORDER BY s.student_id FOR UPDATE""",
         (source,),
@@ -344,12 +344,61 @@ async def apply_teachers(conn, cur, actor, target, body, ip):
             )
 
 
-async def deactivate_departing_student(cur, redis, uid, kind):
-    if not uid or kind not in {"TRANSFER_OUT", "DROP_OUT"}:
-        return False
-    await cur.execute("UPDATE users SET is_deleted=TRUE WHERE uuid=%s AND role=0", (uid,))
-    await revoke_all_user_tokens(redis, uid)
-    return True
+async def apply_students(cur, people, items, target, target_year, batch_id, actor_uuid):
+    records, placements, enrollments, messages, departing = [], [], [], [], []
+    graduates = []
+    day = datetime.now(KST).date().isoformat()
+    for item in items:
+        person = people[item["student_uid"].casefold()]
+        sid, uid, kind = person["student_id"], person["uuid"], item["change_type"]
+        _, record_status, enrollment = STATES[kind]
+        if kind == "GRADUATE":
+            graduates.append(person)
+        if person["record_id"]:
+            records.append((person["record_id"], record_status))
+        if kind in {"PROMOTE", "RETAIN", "TRANSFER_IN"}:
+            placements.append(
+                (sid, target, item["next_grade"], item["next_class"], item["next_number"], item["next_department"])
+            )
+        enrollments.append((sid, enrollment, day if kind in LEAVING else None))
+        if uid:
+            messages.append((uid, f"{target_year}학년도 학적 처리가 완료되었습니다.", batch_id))
+            if kind in {"TRANSFER_OUT", "DROP_OUT"}:
+                departing.append(uid)
+
+    await save_graduation(cur, graduates, actor_uuid, target_year)
+    if records:
+        await cur.execute(
+            """UPDATE student_academic_records r JOIN JSON_TABLE(%s,'$[*]' COLUMNS(
+            rid INT PATH '$[0]',state VARCHAR(32) PATH '$[1]')) j ON j.rid=r.record_id
+            SET r.record_status=j.state""",
+            (json.dumps(records),),
+        )
+    if placements:
+        await cur.executemany(
+            """INSERT INTO student_academic_records(student_id,year_id,grade,`class`,number,department)
+            VALUES (%s,%s,%s,%s,%s,%s)""",
+            placements,
+        )
+    await cur.execute(
+        """UPDATE students s JOIN JSON_TABLE(%s,'$[*]' COLUMNS(
+        sid INT PATH '$[0]',state VARCHAR(32) PATH '$[1]',end_day DATE PATH '$[2]')) j ON j.sid=s.student_id
+        SET s.enrollment_status=j.state,s.graduated_at=j.end_day,s.retention_until=DATE_ADD(j.end_day, INTERVAL 2 YEAR)""",
+        (json.dumps(enrollments),),
+    )
+    if departing:
+        await cur.execute(
+            """UPDATE users u JOIN JSON_TABLE(%s,'$[*]' COLUMNS(uid VARCHAR(36) PATH '$')) j
+            ON u.uuid=j.uid COLLATE utf8mb4_unicode_ci SET u.is_deleted=TRUE WHERE u.role=0""",
+            (json.dumps(departing),),
+        )
+    if messages:
+        await cur.executemany(
+            """INSERT INTO notifications(recipient_uuid,category,title,message,target_type,target_id)
+            VALUES (%s,'PROMOTION','학적 변동 안내',%s,'promotion_batches',%s)""",
+            messages,
+        )
+    return len(placements), departing
 
 
 async def confirm(conn, actor, body, ip, *, redis):
@@ -370,42 +419,10 @@ async def confirm(conn, actor, body, ip, *, redis):
             raise AppException(ErrorCode.CONFLICT, "학적이 변경되었습니다. 명단을 다시 업로드하세요.")
         await ensure_ready(cur, target)
         await apply_teachers(conn, cur, actor, target, Reassign.model_validate_json(batch["teacher_mappings"]), ip)
-        day = datetime.now(KST).date()
-        created = 0
-        details["deactivated_students"] = 0
-        for item in items:
-            person = people[item["student_uid"].casefold()]
-            sid = person["student_id"]
-            kind = item["change_type"]
-            _, record_status, enrollment = STATES[kind]
-            if kind == "GRADUATE":
-                await save_graduation(cur, sid, actor.uuid, body.target_year)
-            if person["record_id"]:
-                await cur.execute(
-                    "UPDATE student_academic_records SET record_status=%s WHERE record_id=%s",
-                    (record_status, person["record_id"]),
-                )
-            if kind in {"PROMOTE", "RETAIN", "TRANSFER_IN"}:
-                await cur.execute(
-                    """INSERT INTO student_academic_records(student_id,year_id,grade,`class`,number,department)
-                    VALUES (%s,%s,%s,%s,%s,%s)""",
-                    (sid, target, item["next_grade"], item["next_class"], item["next_number"], item["next_department"]),
-                )
-                created += 1
-            end = day if kind in LEAVING else None
-            await cur.execute(
-                """UPDATE students SET enrollment_status=%s,graduated_at=%s,
-                retention_until=DATE_ADD(%s, INTERVAL 2 YEAR) WHERE student_id=%s""",
-                (enrollment, end, end, sid),
-            )
-            if await deactivate_departing_student(cur, redis, person["uuid"], kind):
-                details["deactivated_students"] += 1
-            if person["uuid"]:
-                await cur.execute(
-                    """INSERT INTO notifications(recipient_uuid,category,title,message,target_type,target_id)
-                    VALUES (%s,'PROMOTION','학적 변동 안내',%s,'promotion_batches',%s)""",
-                    (person["uuid"], f"{body.target_year}학년도 학적 처리가 완료되었습니다.", batch["batch_id"]),
-                )
+        created, departing = await apply_students(
+            cur, people, items, target, body.target_year, batch["batch_id"], actor.uuid
+        )
+        details["deactivated_students"] = len(departing)
         await cur.execute("UPDATE promotion_batch_items SET is_confirmed=TRUE WHERE batch_id=%s", (batch["batch_id"],))
         await cur.execute(
             """UPDATE promotion_batches SET status='CONFIRMED',confirmed_by=%s,confirmed_at=UTC_TIMESTAMP()
@@ -424,10 +441,13 @@ async def confirm(conn, actor, body, ip, *, redis):
         await cur.execute("UPDATE academic_years SET status='ACTIVE',is_activated=TRUE WHERE year_id=%s", (target,))
         counts = Counter(i["change_type"] for i in items)
         details.update(batch_id=batch["batch_id"], created=created, graduated=counts["GRADUATE"])
-        return Confirmed(
+        result = Confirmed(
             target_year=body.target_year,
             promoted_count=counts["PROMOTE"],
             graduated_count=counts["GRADUATE"],
             academic_records_created=created,
             executed_at=now_kst_iso(),
         )
+    for uid in departing:
+        await revoke_committed_sessions(redis, uid)
+    return result

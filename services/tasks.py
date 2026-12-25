@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from asyncmy.cursors import DictCursor
@@ -17,7 +18,24 @@ from services.operations import operation
 from services.volunteer_db import plan_database
 
 RELEASE = """if redis.call('get',KEYS[1]) == ARGV[1] then return redis.call('del',KEYS[1]) end return 0"""
-LEASE_SECONDS = 660
+LEASE_SECONDS = 60
+RENEW = """if redis.call('get',KEYS[1]) == ARGV[1] then return redis.call('expire',KEYS[1],ARGV[2]) end return 0"""
+
+
+async def _renew(redis, slot, task_id):
+    while True:
+        await asyncio.sleep(LEASE_SECONDS // 3)
+        if not await redis.eval(RENEW, 1, slot, task_id, LEASE_SECONDS):
+            raise AppException(ErrorCode.SERVICE_UNAVAILABLE)
+
+
+class _StorageReferences:
+    """Release the autocommit connection after core reads paths, before it walks the disk."""
+
+    @asynccontextmanager
+    async def cursor(self):
+        async with plan_database() as conn, conn.cursor() as cur:
+            yield cur
 
 
 def authorize_task(actor, body):
@@ -79,21 +97,25 @@ async def execute(actor, redis, ip, body, progress, *, request):
         return result.promoted_count + result.graduated_count
     if isinstance(body, StorageTask):
         age = payload.grace_period_hours * 3600 if payload.grace_period_hours else payload.max_age_seconds
-        async with operation(actor, ip, "STORAGE_GC", "STORAGE", details=payload.model_dump()) as (conn, _):
-            result = await find_and_clean_orphan_files(conn, max_age_seconds=age, dry_run=payload.dry_run)
+        async with operation(actor, ip, "STORAGE_GC", "STORAGE", details=payload.model_dump()):
+            pass  # Commit authorization and audit before filesystem operations.
+        result = await find_and_clean_orphan_files(_StorageReferences(), max_age_seconds=age, dry_run=payload.dry_run)
         return result["scanned"]
     raise AppException(ErrorCode.VALIDATION_ERROR)
 
 
 async def run(actor, redis, ip, body, task_id, slot, *, request):
     async def progress(done, total):
-        await redis.setex(f"batch:progress:{task_id}", LEASE_SECONDS, f"{done}:{total}")
+        await redis.setex(f"batch:progress:{task_id}", 660, f"{done}:{total}")
 
     failed = True
     count = 0
     claimed = False
     try:
-        async with asyncio.timeout(600):
+        async with asyncio.timeout(600), asyncio.TaskGroup() as workers:
+            if not await redis.eval(RENEW, 1, slot, task_id, LEASE_SECONDS):
+                raise AppException(ErrorCode.SERVICE_UNAVAILABLE)
+            heartbeat = workers.create_task(_renew(redis, slot, task_id))
             async with operation(actor, ip, "TASK_START", "BATCH", task_id) as (conn, cur):
                 current = await authenticate_bearer_token(token=actor.token, conn=conn, redis=redis, request=request)
                 authorize_task(current, body)
@@ -106,8 +128,9 @@ async def run(actor, redis, ip, body, task_id, slot, *, request):
                     raise AppException(ErrorCode.CONFLICT)
             claimed = True
             count = await execute(current, redis, ip, body, progress, request=request)
-            failed = False
-    except (AppException, MySQLError, TimeoutError, OSError, ValueError):
+            heartbeat.cancel()
+        failed = False
+    except* (AppException, MySQLError, TimeoutError, OSError, ValueError):
         # Never publish exception text, uploaded data or credentials in job status.
         failed = True
     finally:

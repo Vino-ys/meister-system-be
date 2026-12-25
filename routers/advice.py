@@ -42,7 +42,14 @@ async def classify(
         rows = await advice.candidates(cur, year["year_id"], grade)
     text = body.detail + " " + body.description
     data = advice.classify(rows, text)
-    await advise(data, "reason", "증빙 분류 검토", {"주제": topics(text), "일치도": data["confidence"]})
+    await advise(
+        data,
+        "reason",
+        "증빙 분류 검토",
+        {"주제": topics(text), "일치도": data["confidence"]},
+        redis=redis,
+        uid=actor.uuid,
+    )
     return SrFormat.ok(data=data, message="증빙 분류 결과입니다.")
 
 
@@ -64,7 +71,14 @@ async def recommendations(
     data.update(analysis_source="RULE_FALLBACK", fallback_used=True)
     if data["recommendations"]:
         first = data["recommendations"][0]
-        await advise(first, "guide", "미달성 영역 활동 추천", {"주제": topics(first["area_name"] + first["item_name"])})
+        await advise(
+            first,
+            "guide",
+            "미달성 영역 활동 추천",
+            {"주제": topics(first["area_name"] + first["item_name"])},
+            redis=redis,
+            uid=actor.uuid,
+        )
         data.update(analysis_source=first.pop("analysis_source"), fallback_used=first.pop("fallback_used"))
     return SrFormat.ok(data=data, message="활동 추천 결과입니다.")
 
@@ -91,6 +105,8 @@ async def student_chat(
         "reply",
         "학생 인증 상담",
         {"주제": focus, "남은 봉사시간": max(0, 85 - hours), "미달 영역 수": len(status["unmet_areas"])},
+        redis=redis,
+        uid=actor.uuid,
     )
     await advice.save_chat(actor, ip, body, data)
     return SrFormat.ok(data=data, message="학생 상담 답변을 생성했습니다.")
@@ -104,7 +120,14 @@ async def review_draft(
     async with operation(actor, get_client_ip(request), "AI_REVIEW", "SUBMISSION", body.submission_id) as (conn, cur):
         await authorize_submission_review(actor, body.submission_id, conn, request=request)
         data = await advice.draft(cur, body.submission_id, actor)
-    await advise(data, "teacher_comment_draft", "증빙 심사 시 확인할 사항", {"주제": topics(data["guideline_summary"])})
+    await advise(
+        data,
+        "teacher_comment_draft",
+        "증빙 심사 시 확인할 사항",
+        {"주제": topics(data["guideline_summary"])},
+        redis=redis,
+        uid=actor.uuid,
+    )
     return SrFormat.ok(data=data, message="심사의견 초안을 생성했습니다.")
 
 
@@ -140,6 +163,8 @@ async def teacher_chat(
         "reply",
         "학급 지도 방안",
         {"주제": focus, "인원": len(rows), "봉사 지원 대상": len(risks)},
+        redis=redis,
+        uid=actor.uuid,
     )
     await advice.save_chat(actor, ip, body, data)
     return SrFormat.ok(data=data, message="학급 지도 답변을 생성했습니다.")
@@ -160,7 +185,14 @@ async def summary_report(
         "status": "COMPLETED",
         "report_markdown": advice.report(info, body.grade),
     }
-    await advise(data, "report_markdown", "학교 인증 개선 제안", {k: v for k, v in info.items() if k != "area_stats"})
+    await advise(
+        data,
+        "report_markdown",
+        "학교 인증 개선 제안",
+        {k: v for k, v in info.items() if k != "area_stats"},
+        redis=redis,
+        uid=actor.uuid,
+    )
     return SrFormat.ok(data=data, message="학년도 총괄 보고서를 생성했습니다.")
 
 
@@ -173,6 +205,11 @@ async def audit_anomalies(
         year = await school_year(cur, body.year)
         data = await anomalies.audit(cur, year["year_id"], body)
     await advise(
-        data, "audit_analysis", "이상 징후 확인 절차", {"신호 수": data["anomaly_count"], "위험도": data["risk_score"]}
+        data,
+        "audit_analysis",
+        "이상 징후 확인 절차",
+        {"신호 수": data["anomaly_count"], "위험도": data["risk_score"]},
+        redis=redis,
+        uid=actor.uuid,
     )
     return SrFormat.ok(data=data, message="이상 징후 검토를 완료했습니다.")

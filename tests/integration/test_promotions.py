@@ -51,6 +51,16 @@ async def test_promotion_flow(mysql_conn, monkeypatch, redis_wrapper):
         )
         await cur.execute("SELECT student_id FROM students WHERE student_uid='002'")
         graduate = (await cur.fetchone())["student_id"]
+        await cur.execute("INSERT INTO users(uuid,id,password,role,is_deleted) VALUES ('s4','s4','unused',0,TRUE)")
+        await cur.execute(
+            """INSERT INTO students(student_uid,uuid,name,email,admission_year)
+            VALUES ('004','s4','비활성','s4@example.org',2026)"""
+        )
+        await cur.execute(
+            """INSERT INTO student_academic_records(student_id,year_id,grade,`class`,number)
+            VALUES (%s,%s,1,1,4)""",
+            (cur.lastrowid, year),
+        )
         await cur.execute("INSERT INTO academic_years(year,status) VALUES (2024,'CLOSED')")
         admission = cur.lastrowid
         await seed(cur, admission)
@@ -76,6 +86,8 @@ async def test_promotion_flow(mysql_conn, monkeypatch, redis_wrapper):
     async with mysql_conn.cursor() as cur:
         await cur.execute("SELECT year_id FROM academic_years WHERE year=2027")
         target = (await cur.fetchone())[0]
+        await cur.execute("SELECT COUNT(*) FROM promotion_batch_items WHERE student_uid='004'")
+        assert (await cur.fetchone())[0] == 0
         await cur.execute("SELECT description FROM merit_rules WHERE year_id=%s", (target,))
         assert await cur.fetchone() == ("특별 활동 기준",)
         await cur.execute(

@@ -19,7 +19,7 @@ class NotificationCursor(AwardCursor):
         notes = self.conn.state.notifications
         self._results, self.rowcount = [], 0
         if norm.startswith("WITH VISIBLE AS"):
-            uuid, _, unread, category, _, nid, _, size, offset = params
+            uuid, _, unread, category, _, nid, _, _, size, offset = params
             visible = [
                 n
                 for n in notes
@@ -50,8 +50,8 @@ class NotificationCursor(AwardCursor):
             self._results = [
                 n.copy() for n in notes if n["notification_id"] == params[0] and n["recipient_uuid"] == params[1]
             ]
-        elif norm.startswith("UPDATE NOTIFICATIONS SET IS_READ=TRUE"):
-            if len(params) == 1:
+        elif norm.startswith("UPDATE NOTIFICATIONS"):
+            if "JOIN USERS" in norm:
                 rows = [n for n in notes if n["recipient_uuid"] == params[0] and not n["is_read"]]
             else:
                 rows = [n for n in notes if n["notification_id"] == params[0] and n["recipient_uuid"] == params[1]]

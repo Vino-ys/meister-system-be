@@ -68,6 +68,20 @@ async def notifications(actor, after, *, unread_only=None):
         unread_only = after is None
     try:
         async with plan_database() as conn, conn.cursor(cursor=DictCursor) as cur:
+            # Most polls are empty or contain only plain notifications. Resolve alert scope only when needed.
+            params = (actor.uuid, after or 0, unread_only, actor.role_code)
+            await cur.execute(
+                """SELECT n.notification_id id,n.category type,n.title,n.message,n.created_at,
+                NULL AS alert_points,n.target_id
+                FROM notifications n JOIN users u ON u.uuid=n.recipient_uuid
+                WHERE n.recipient_uuid=%s AND n.notification_id>%s AND (%s=FALSE OR n.is_read=FALSE)
+                  AND u.role=%s AND u.is_deleted=FALSE AND u.must_change_password=FALSE
+                ORDER BY n.notification_id LIMIT 100""",
+                params,
+            )
+            candidates = await cur.fetchall()
+            if not any(row["type"] == "DEMERIT_ALERT" for row in candidates):
+                return candidates
             await cur.execute(
                 """SELECT n.notification_id id,n.category type,n.title,n.message,n.created_at,
                 m.threshold_points AS alert_points,n.target_id
@@ -91,7 +105,7 @@ async def notifications(actor, after, *, unread_only=None):
                         OR EXISTS (SELECT 1 FROM teacher_delegated_permissions dp WHERE dp.teacher_id=t.teachers_id
                             AND dp.permission_code='DEMERIT_ALERT_RECEIVER'))))
                 ORDER BY n.notification_id LIMIT 100""",
-                (actor.uuid, after or 0, unread_only, actor.role_code, kst_today()),
+                (*params, kst_today()),
             )
             rows = await cur.fetchall()
     except MySQLError as exc:

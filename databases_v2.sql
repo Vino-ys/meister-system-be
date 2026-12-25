@@ -1163,6 +1163,12 @@ CREATE INDEX idx_submissions_logs_sort
 CREATE INDEX idx_merits_log_sort
   ON merits_log (created_at DESC, log_id DESC);
 
+-- 졸업 연도 범위 및 사용자 목록·이름 검색
+CREATE INDEX idx_partd_graduates ON students (enrollment_status, graduated_at);
+CREATE INDEX idx_partd_student_name ON students (name);
+CREATE INDEX idx_partd_teacher_name ON teachers (name);
+CREATE INDEX idx_partd_user_list ON users (is_deleted, created_at DESC, uuid);
+
 -- AI 챗봇 대화 세션 및 메시지 조회 최적화 인덱스
 CREATE INDEX idx_chat_conversations_user
   ON chat_conversations (user_uuid, updated_at DESC);

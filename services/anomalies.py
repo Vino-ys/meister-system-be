@@ -10,7 +10,7 @@ MAX_ROWS = 10000
 async def audit(cur, year_id, body):
     today = kst_today()
     await cur.execute(
-        """SELECT b.submission_id,s.name student_name,i.name item_name,t.name reviewer_name,
+        """SELECT b.submission_id,s.name student_name,i.name item_name,IF(t.is_deleted OR tu.is_deleted,NULL,t.name) reviewer_name,
         i.max_score,b.granted_score,i.is_active,b.status_code,
         TIMESTAMPDIFF(MICROSECOND,b.created_at,b.reviewed_at) elapsed,
         CASE WHEN NULLIF(TRIM(b.file_path),'') IS NOT NULL
@@ -18,10 +18,10 @@ async def audit(cur, year_id, body):
         CASE WHEN NULLIF(TRIM(b.link_url),'') IS NOT NULL
             THEN COUNT(*) OVER (PARTITION BY CAST(TRIM(b.link_url) AS BINARY)) ELSE 0 END link_copies
         FROM submissions b JOIN evaluation_items i ON i.item_id=b.item_id
-        JOIN certification_areas a ON a.area_id=i.area_id JOIN students s ON s.student_id=b.student_id
-        LEFT JOIN teachers t ON t.teachers_id=b.reviewer_id
+        JOIN certification_areas a ON a.area_id=i.area_id JOIN students s ON s.student_id=b.student_id LEFT JOIN users su ON su.uuid=s.uuid
+        LEFT JOIN teachers t ON t.teachers_id=b.reviewer_id LEFT JOIN users tu ON tu.uuid=t.uuid
         WHERE COALESCE(b.activity_year_id,a.year_id)=%s AND COALESCE(b.is_deleted,0)=0
-        AND COALESCE(s.is_deleted,0)=0 AND (s.retention_until IS NULL OR s.retention_until>=%s)
+        AND COALESCE(s.is_deleted,0)=0 AND COALESCE(su.is_deleted,0)=0 AND (s.retention_until IS NULL OR s.retention_until>=%s)
         ORDER BY b.submission_id LIMIT %s""",
         (year_id, today, MAX_ROWS + 1),
     )
@@ -56,11 +56,11 @@ async def audit(cur, year_id, body):
         if row["elapsed"] is not None and 0 <= row["elapsed"] <= 3000000:
             flag(row, "RAPID_APPROVAL", 0.92, "제출 후 3초 이내 승인됐습니다.")
     await cur.execute(
-        """SELECT NULL submission_id,s.name student_name,'상벌점' item_name,t.name reviewer_name
-        FROM merits m JOIN students s ON m.student_id=s.student_id JOIN teachers t ON t.teachers_id=m.teachers_id
-        WHERE m.year_id=%s AND COALESCE(m.is_deleted,0)=0 AND COALESCE(s.is_deleted,0)=0
+        """SELECT NULL submission_id,s.name student_name,'상벌점' item_name,IF(t.is_deleted OR tu.is_deleted,NULL,t.name) reviewer_name
+        FROM merits m JOIN students s ON m.student_id=s.student_id LEFT JOIN users su ON su.uuid=s.uuid JOIN teachers t ON t.teachers_id=m.teachers_id LEFT JOIN users tu ON tu.uuid=t.uuid
+        WHERE m.year_id=%s AND COALESCE(m.is_deleted,0)=0 AND COALESCE(s.is_deleted,0)=0 AND COALESCE(su.is_deleted,0)=0
         AND (s.retention_until IS NULL OR s.retention_until>=%s)
-        GROUP BY m.student_id,s.name,m.teachers_id,t.name,m.type,m.occurred_at
+        GROUP BY m.student_id,s.name,m.teachers_id,t.name,t.is_deleted,tu.is_deleted,m.type,m.occurred_at
         HAVING COUNT(*)>=2 AND SUM(ABS(m.points))>=20 ORDER BY m.student_id,m.teachers_id,m.occurred_at,m.type LIMIT %s""",
         (year_id, today, MAX_ROWS + 1),
     )
