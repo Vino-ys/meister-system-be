@@ -55,49 +55,62 @@ async def graduates(cur, year, search, page):
 
 
 async def users(cur, role, deleted, search, page):
-    query = search_prefix(search)
-    filters = (
-        deleted,
-        role,
-        role_to_code(role) if role else None,
-        kst_today(),
-        search or "",
-        query,
-        query,
-        query,
-        query,
-    )
-    await cur.execute(
-        """SELECT COUNT(*) AS total FROM users u LEFT JOIN students s ON s.uuid=u.uuid
-        LEFT JOIN teachers t ON t.uuid=u.uuid WHERE u.is_deleted=%s AND (%s IS NULL OR u.role=%s)
-        AND COALESCE(s.is_deleted,0)=0 AND COALESCE(t.is_deleted,0)=0
-        AND u.password<>'!PURGED!' AND (s.retention_until IS NULL OR s.retention_until>=%s)
-        AND (%s='' OR u.uuid IN (
-          SELECT uuid FROM users WHERE id LIKE %s ESCAPE '!'
-          UNION ALL SELECT uuid FROM users WHERE email LIKE %s ESCAPE '!'
-          UNION ALL SELECT uuid FROM students WHERE name LIKE %s ESCAPE '!'
-          UNION ALL SELECT uuid FROM teachers WHERE name LIKE %s ESCAPE '!'))""",
-        filters,
-    )
-    total = (await cur.fetchone())["total"]
-    await cur.execute(
-        """SELECT u.uuid,u.id,COALESCE(s.name,t.name,u.id) name,u.email,u.role,
-        u.is_deleted,u.must_change_password,r.grade,r.class class_no,r.number,u.created_at
-        FROM users u LEFT JOIN students s ON s.uuid=u.uuid LEFT JOIN teachers t ON t.uuid=u.uuid
-        LEFT JOIN student_academic_records r ON r.student_id=s.student_id AND r.year_id=(
-        SELECT year_id FROM academic_years WHERE status='ACTIVE')
-        WHERE u.is_deleted=%s AND (%s IS NULL OR u.role=%s)
-        AND COALESCE(s.is_deleted,0)=0 AND COALESCE(t.is_deleted,0)=0
-        AND u.password<>'!PURGED!' AND (s.retention_until IS NULL OR s.retention_until>=%s)
-        AND (%s='' OR u.uuid IN (
-          SELECT uuid FROM users WHERE id LIKE %s ESCAPE '!'
-          UNION ALL SELECT uuid FROM users WHERE email LIKE %s ESCAPE '!'
-          UNION ALL SELECT uuid FROM students WHERE name LIKE %s ESCAPE '!'
-          UNION ALL SELECT uuid FROM teachers WHERE name LIKE %s ESCAPE '!'))
-        ORDER BY u.created_at DESC,u.uuid LIMIT %s OFFSET %s""",
-        (*filters, page.size, page.offset),
-    )
-    rows = await cur.fetchall()
+    filters = (deleted, role, role_to_code(role) if role else None, kst_today())
+    if search:
+        # Deduplicate matches before looking up accounts. A correlated UNION scans every active user.
+        query = search_prefix(search)
+        await cur.execute(
+            """WITH matches AS (
+                SELECT uuid FROM users WHERE id LIKE %s ESCAPE '!'
+                UNION SELECT uuid FROM users WHERE email LIKE %s ESCAPE '!'
+                UNION SELECT uuid FROM students WHERE name LIKE %s ESCAPE '!'
+                UNION SELECT uuid FROM teachers WHERE name LIKE %s ESCAPE '!'
+            ), eligible AS (
+                SELECT u.uuid,u.created_at FROM matches m JOIN users u ON u.uuid=m.uuid
+                LEFT JOIN students s ON s.uuid=u.uuid LEFT JOIN teachers t ON t.uuid=u.uuid
+                WHERE u.is_deleted=%s AND (%s IS NULL OR u.role=%s)
+                AND COALESCE(s.is_deleted,0)=0 AND COALESCE(t.is_deleted,0)=0
+                AND u.password<>'!PURGED!' AND (s.retention_until IS NULL OR s.retention_until>=%s)
+            ), page AS (
+                SELECT uuid FROM eligible ORDER BY created_at DESC,uuid LIMIT %s OFFSET %s
+            )
+            SELECT totals.total,u.uuid,u.id,COALESCE(s.name,t.name,u.id) name,u.email,u.role,
+            u.is_deleted,u.must_change_password,r.grade,r.class class_no,r.number,u.created_at
+            FROM (SELECT COUNT(*) total FROM eligible) totals LEFT JOIN page p ON TRUE
+            LEFT JOIN users u ON u.uuid=p.uuid LEFT JOIN students s ON s.uuid=u.uuid
+            LEFT JOIN teachers t ON t.uuid=u.uuid
+            LEFT JOIN student_academic_records r ON r.student_id=s.student_id AND r.year_id=(
+                SELECT year_id FROM academic_years WHERE status='ACTIVE')
+            ORDER BY u.created_at DESC,u.uuid""",
+            (query, query, query, query, *filters, page.size, page.offset),
+        )
+        results = await cur.fetchall()
+        total = results[0]["total"]
+        rows = [row for row in results if row["uuid"] is not None]
+        for row in rows:
+            del row["total"]
+    else:
+        await cur.execute(
+            """SELECT COUNT(*) AS total FROM users u LEFT JOIN students s ON s.uuid=u.uuid
+            LEFT JOIN teachers t ON t.uuid=u.uuid WHERE u.is_deleted=%s AND (%s IS NULL OR u.role=%s)
+            AND COALESCE(s.is_deleted,0)=0 AND COALESCE(t.is_deleted,0)=0
+            AND u.password<>'!PURGED!' AND (s.retention_until IS NULL OR s.retention_until>=%s)""",
+            filters,
+        )
+        total = (await cur.fetchone())["total"]
+        await cur.execute(
+            """SELECT u.uuid,u.id,COALESCE(s.name,t.name,u.id) name,u.email,u.role,
+            u.is_deleted,u.must_change_password,r.grade,r.class class_no,r.number,u.created_at
+            FROM users u LEFT JOIN students s ON s.uuid=u.uuid LEFT JOIN teachers t ON t.uuid=u.uuid
+            LEFT JOIN student_academic_records r ON r.student_id=s.student_id AND r.year_id=(
+                SELECT year_id FROM academic_years WHERE status='ACTIVE')
+            WHERE u.is_deleted=%s AND (%s IS NULL OR u.role=%s)
+            AND COALESCE(s.is_deleted,0)=0 AND COALESCE(t.is_deleted,0)=0
+            AND u.password<>'!PURGED!' AND (s.retention_until IS NULL OR s.retention_until>=%s)
+            ORDER BY u.created_at DESC,u.uuid LIMIT %s OFFSET %s""",
+            (*filters, page.size, page.offset),
+        )
+        rows = await cur.fetchall()
     for row in rows:
         row.update(
             name=mask_name(row["name"]),

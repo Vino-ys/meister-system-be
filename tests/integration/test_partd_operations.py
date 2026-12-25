@@ -129,6 +129,8 @@ async def test_admin_workflows(mysql_conn, monkeypatch, tmp_path):
             )
             listed = await call("GET", "/admin/users?search=학생")
             assert listed["total"] == 2
+            empty_page = await call("GET", "/admin/users?search=학생&page=3&size=1")
+            assert empty_page["total"] == 2 and not empty_page["items"]
             assert (await call("GET", "/admin/users?search=s0"))["total"] == 2
             assert (await call("GET", "/admin/users?search=s_"))["total"] == 0
             async with mysql_conn.cursor(cursor=DictCursor) as cur:
