@@ -16,7 +16,7 @@ from core.config import get_settings
 from core.database import close_pools
 from core.security import create_access_token
 from main import app
-from services import account_imports, neis, streams
+from services import account_imports, advice, neis, streams
 from services.criteria_seed import seed
 from services.school_stats import cohort
 from services.student_annual_status import load_annual_status
@@ -54,12 +54,16 @@ async def test_admin_workflows(mysql_conn, monkeypatch, tmp_path):
     if not cfg.DATABASE_NAME.startswith("partd_test_") or cfg.AI_PROVIDER != "none":
         pytest.skip("Requires empty partd_test_* schema and disabled external AI")
     admin = str(uuid4())
+    peer = str(uuid4())
     purged = str(uuid4())
     async with mysql_conn.cursor(cursor=DictCursor) as cur:
         await cur.execute("SELECT COUNT(*) n FROM academic_years")
         assert not (await cur.fetchone())["n"]
         await cur.execute(
             "INSERT INTO users(uuid,id,password,role,must_change_password) VALUES(%s,'admin55','unused',2,0)", (admin,)
+        )
+        await cur.execute(
+            "INSERT INTO users(uuid,id,password,role,must_change_password) VALUES(%s,'peer55','unused',2,0)", (peer,)
         )
         await cur.execute(
             """INSERT INTO users(uuid,id,password,role,must_change_password,is_deleted)
@@ -75,7 +79,7 @@ async def test_admin_workflows(mysql_conn, monkeypatch, tmp_path):
         year = cur.lastrowid
         await seed(cur, year)
         await cur.execute("""INSERT INTO students(student_uid,admission_year,name,email,enrollment_status,graduated_at,retention_until)
-            VALUES ('old',2022,'졸업','old@example.org','GRADUATED',CURDATE(),CURDATE()),
+            VALUES ('old',2022,'졸업','old@example.org','GRADUATED',DATE(UTC_TIMESTAMP()+INTERVAL 9 HOUR),DATE(UTC_TIMESTAMP()+INTERVAL 9 HOUR)),
             ('expired',2020,'만료','expired@example.org','GRADUATED',CURDATE()-INTERVAL 3 YEAR,CURDATE()-INTERVAL 1 YEAR)""")
         await mysql_conn.commit()
     try:
@@ -95,6 +99,7 @@ async def test_admin_workflows(mysql_conn, monkeypatch, tmp_path):
             assert expired_record["is_retention_expired"] is True and expired_record["name"] == "***"
             assert expired_record["final_score"] is None and expired_record["cert_status"] is None
             assert not await call("GET", "/admin/graduates?search=만료")
+            await call("PATCH", "/admin/users/" + peer + "/soft-delete", expected=403, json={"reason": "테스트"})
             await call("PATCH", "/admin/users/" + purged + "/restore", expected=404)
             assert (await call("GET", "/admin/users?is_deleted=true"))["total"] == 0
             invites = await call("POST", "/admin/users/invitations", expected=201, json={"role": "student", "count": 2})
@@ -124,6 +129,17 @@ async def test_admin_workflows(mysql_conn, monkeypatch, tmp_path):
             )
             listed = await call("GET", "/admin/users?search=학생")
             assert listed["total"] == 2
+            empty_page = await call("GET", "/admin/users?search=학생&page=3&size=1")
+            assert empty_page["total"] == 2 and not empty_page["items"]
+            assert (await call("GET", "/admin/users?search=s0"))["total"] == 2
+            assert (await call("GET", "/admin/users?search=s_"))["total"] == 0
+            async with mysql_conn.cursor(cursor=DictCursor) as cur:
+                await cur.execute("SELECT password,must_change_password FROM users WHERE id IN ('s01','s02','t01')")
+                credentials = await cur.fetchall()
+                assert len(credentials) == 3 and all(
+                    row["password"] == account_imports.INVITE_ONLY_MARKER and row["must_change_password"]
+                    for row in credentials
+                )
             assert all(r["name"] == "학*" and r["id"] == "s0*" and "***" in r["email"] for r in listed["items"])
             assert (await call("GET", "/admin/users?size=0", expected=400)) is None
             bad = excel(columns, ["t02", "추가", "new@example.org"], ["t01", "교사", "t@example.org"])
@@ -208,7 +224,7 @@ async def test_admin_workflows(mysql_conn, monkeypatch, tmp_path):
                 "ATPT_OFCDC_SC_NM": "부산",
                 "FOND_YMD": "20210301",
             }
-            monkeypatch.setattr(neis, "fetch", AsyncMock(side_effect=[[school], [school], [class_data]]))
+            monkeypatch.setattr(neis, "fetch", AsyncMock(side_effect=[[school], [class_data]]))
             assert (await call("GET", "/admin/neis/school-info"))["api_status"] == "ONLINE"
             assert (await call("GET", "/admin/neis/classes"))[0]["student_count"] == 1
             await call("GET", "/admin/neis/export-record?year=2026&grade=2", t, 403)
@@ -226,6 +242,7 @@ async def test_admin_workflows(mysql_conn, monkeypatch, tmp_path):
             assert (await call("POST", "/ai/student/recommendations", user, json={"student_id": sid}))[
                 "recommendations"
             ]
+            monkeypatch.setattr(advice, "CHAT_MESSAGE_LIMIT", 2)
             chat = await call("POST", "/ai/student/chat", user, json={"message": "봉사시간"})
             assert "85" in chat["reply"] and chat["fallback_used"]
             await call(
@@ -239,6 +256,18 @@ async def test_admin_workflows(mysql_conn, monkeypatch, tmp_path):
             payload = {"grade": 1, "class_no": 1, "message": "봉사시간"}
             assert len((await call("POST", "/ai/teacher/chat", t, json=payload))["at_risk_students"]) == 1
             await call("POST", "/ai/teacher/chat", t, 403, json={**payload, "class_no": 2})
+            new_chat = await call("POST", "/ai/student/chat", user, json={"message": "졸업"})
+            async with mysql_conn.cursor(cursor=DictCursor) as cur:
+                await cur.execute(
+                    """SELECT c.user_uuid,c.conversation_id,COUNT(m.message_id) n FROM chat_conversations c
+                    LEFT JOIN chat_messages m ON m.conversation_id=c.conversation_id
+                    GROUP BY c.user_uuid,c.conversation_id"""
+                )
+                history = await cur.fetchall()
+                assert len(history) == 2 and {row["user_uuid"] for row in history} == {t, user}
+                assert all(row["n"] == 2 for row in history)
+                assert new_chat["conversation_id"] in {row["conversation_id"] for row in history}
+                await mysql_conn.commit()
             report = await call("POST", "/ai/admin/summary-report", json={"year": 2026})
             assert report["status"] == "COMPLETED" and report["fallback_used"]
             flags = await call("POST", "/ai/admin/audit-anomalies", json={"year": 2026})
@@ -300,6 +329,11 @@ async def test_admin_workflows(mysql_conn, monkeypatch, tmp_path):
                 await cur.execute("UPDATE teacher_yearly_assignments SET is_active=FALSE WHERE year_id=%s", (year,))
                 await mysql_conn.commit()
                 assert not await streams.notifications(teacher_actor, None)
+                assert (await call("PATCH", "/notifications/read-all", t))["updated_count"] == 0
+                await cur.execute(
+                    "SELECT is_read FROM notifications WHERE recipient_uuid=%s AND category='DEMERIT_ALERT'", (t,)
+                )
+                assert not (await cur.fetchone())["is_read"]
                 await call("GET", "/admin/neis/export-record?year=2026", t, 403)
                 # No current homeroom. Only the historical assignment may authorize these rows.
                 await cur.execute("INSERT INTO academic_years(year,status) VALUES(2025,'GRACE_PERIOD')")
@@ -330,8 +364,28 @@ async def test_admin_workflows(mysql_conn, monkeypatch, tmp_path):
             monkeypatch.setattr(streams, "alive", AsyncMock(side_effect=[True, False]))
             events = await call("GET", "/notifications/stream", user)
             assert "hello" in events and "secret" not in events
+            async with mysql_conn.cursor(cursor=DictCursor) as cur:
+                await cur.execute(
+                    "UPDATE student_certification_snapshots SET finalized_at=NOW(),total_score=87 WHERE student_id=%s",
+                    (sid,),
+                )
+                await mysql_conn.commit()
+                await call("POST", "/admin/recalculate", peer, expected=409, json={"year": 2026})
+                await cur.execute("SELECT total_score FROM student_certification_snapshots WHERE student_id=%s", (sid,))
+                assert (await cur.fetchone())["total_score"] == 87
+                await mysql_conn.commit()
+            large = excel(columns, *([f"tbulk{i}", "교사", f"bulk{i}@example.org"] for i in range(500)))
+            registered = await call("POST", "/admin/users/batch/teachers", peer, files={"file": ("500.xlsx", large)})
+            assert registered["created_count"] == 500
             old_token = create_access_token(user)
             await call("PATCH", "/admin/users/" + user + "/soft-delete", json={"reason": "테스트"})
+            assert (await call("GET", "/admin/overview"))["total_students"] == 1
+            assert (await call("GET", "/admin/neis/classes"))[0]["student_count"] == 0
+            assert neis.fetch.await_count == 2
+            remaining = await record_rows(
+                client, await call("GET", "/admin/neis/export-record?year=2026&grade=1", admin)
+            )
+            assert [row[2] for row in remaining] == [2]
             await call("PATCH", "/admin/users/" + user + "/restore")
             expired = await client.get("/api/v2/auth/me", headers={"Authorization": "Bearer " + old_token})
             assert expired.status_code == 401
@@ -342,12 +396,15 @@ async def test_admin_workflows(mysql_conn, monkeypatch, tmp_path):
                 await cur.execute("SELECT details FROM system_audit_logs WHERE action_type='USER_DEACTIVATE'")
                 assert "테스트" not in (await cur.fetchone())["details"]
 
-                async def disable_before_write(password):
+                parse = account_imports.run_in_threadpool
+
+                async def disable_before_write(*args):
+                    rows = await parse(*args)
                     await cur.execute("UPDATE users SET is_deleted=TRUE WHERE uuid=%s", (admin,))
                     await mysql_conn.commit()
-                    return "unused"
+                    return rows
 
-                monkeypatch.setattr(account_imports, "hash_password", disable_before_write)
+                monkeypatch.setattr(account_imports, "run_in_threadpool", disable_before_write)
                 invitation = excel(columns, ["t03", "등록", "newteacher@example.org"])
                 await call("POST", "/admin/users/batch/teachers", expected=403, files={"file": ("t.xlsx", invitation)})
                 await cur.execute("SELECT uuid FROM users WHERE id='t03'")
@@ -363,7 +420,8 @@ async def test_departure_stops_sessions(mysql_conn, kind):
     from contextlib import aclosing
 
     from core.database import get_redis
-    from services.promotions import deactivate_departing_student
+    from services.partd_sessions import revoke_committed_sessions
+    from services.promotions import apply_students
 
     if not get_settings().DATABASE_NAME.startswith("partd_test_"):
         pytest.skip("Requires a disposable partd_test_* schema")
@@ -374,7 +432,25 @@ async def test_departure_stops_sessions(mysql_conn, kind):
             await cur.execute("INSERT INTO users(uuid,id,password,role) VALUES (%s,%s,'unused',0)", (uid, uid))
             await redis.sadd(f"user_refresh_jtis:{uid}", "test")
             await redis.setex(f"refresh_token:{uid}:test", 60, "test")
-            assert await deactivate_departing_student(cur, redis, uid, kind)
+            await cur.execute(
+                "INSERT INTO students(student_uid,uuid,name,email,admission_year) VALUES(%s,%s,'전출',%s,2026)",
+                (uid[:20], uid, uid + "@example.org"),
+            )
+            sid = cur.lastrowid
+            await mysql_conn.commit()
+            people = {"s": {"uuid": uid, "record_id": None, "student_id": sid}}
+            items = [{"student_uid": "S", "change_type": kind}]
+            await mysql_conn.autocommit(False)
+            _, departing = await apply_students(cur, people, items, 1, 2027, 1, uid)
+            assert departing == [uid]
+            assert not await redis.get(f"user_token_revoked_at:{uid}")
+            await mysql_conn.rollback()
+            await cur.execute("SELECT is_deleted FROM users WHERE uuid=%s", (uid,))
+            assert (await cur.fetchone())[0] == 0
+            assert await redis.get(f"refresh_token:{uid}:test")
+            await apply_students(cur, people, items, 1, 2027, 1, uid)
+            await mysql_conn.commit()
+            await revoke_committed_sessions(redis, uid)
             await cur.execute("SELECT is_deleted FROM users WHERE uuid=%s", (uid,))
             assert (await cur.fetchone())[0] == 1
             assert await redis.get(f"user_token_revoked_at:{uid}")

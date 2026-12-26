@@ -9,6 +9,7 @@ from core.authorization import Actor
 from core.exceptions import AppException, ErrorCode
 from core.pagination import PaginationParams
 from schemas.notifications import NotificationPage, NotificationsRead, NotificationView
+from services.partd_dates import kst_today
 from services.volunteer_access import lock_actor
 from services.volunteer_audit import audit_plan
 from services.volunteer_db import plan_transaction
@@ -37,7 +38,7 @@ async def visible_notifications(cur, actor, paging, *, unread_only=False, catego
                 JOIN student_academic_records r ON r.year_id=m.year_id
                   AND r.student_id=CAST(SUBSTRING_INDEX(n.target_id,':',1) AS UNSIGNED)
                 JOIN students s ON s.student_id=r.student_id AND COALESCE(s.is_deleted,FALSE)=FALSE
-                  AND (s.retention_until IS NULL OR s.retention_until>=CURDATE())
+                  AND (s.retention_until IS NULL OR s.retention_until>=%s)
                 WHERE u.role=1 AND t.uuid=u.uuid AND COALESCE(t.is_deleted,FALSE)=FALSE AND (
                     EXISTS (SELECT 1 FROM teacher_yearly_assignments a
                         WHERE a.teacher_id=t.teachers_id AND a.is_active=TRUE AND a.year_id=r.year_id
@@ -62,6 +63,7 @@ async def visible_notifications(cur, actor, paging, *, unread_only=False, catego
             category,
             notification_id,
             notification_id,
+            kst_today(),
             paging.size,
             paging.offset,
         ),
@@ -131,9 +133,29 @@ async def mark_all(conn: Any, actor: Actor, *, request: Request | None = None) -
         await lock_actor(conn, actor)
         async with conn.cursor(cursor=DictCursor) as cur:
             await cur.execute(
-                """UPDATE notifications SET is_read=TRUE,read_at=COALESCE(read_at,NOW())
-                   WHERE recipient_uuid=%s AND is_read=FALSE""",
-                (actor.uuid,),
+                """UPDATE notifications n JOIN users u ON u.uuid=n.recipient_uuid
+                   SET n.is_read=TRUE,n.read_at=COALESCE(n.read_at,NOW())
+                   WHERE n.recipient_uuid=%s AND n.is_read=FALSE
+                   AND u.role=%s AND u.is_deleted=FALSE AND u.must_change_password=FALSE
+                   AND (n.category<>'DEMERIT_ALERT' OR EXISTS (
+                SELECT 1 FROM teachers t
+                JOIN merit_alert_thresholds m
+                  ON n.target_type='MERIT_THRESHOLD' AND n.target_id REGEXP '^[0-9]+:[0-9]+:[0-9]+$'
+                  AND CAST(SUBSTRING_INDEX(n.target_id,':',-1) AS UNSIGNED)=m.threshold_id
+                  AND CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(n.target_id,':',2),':',-1) AS UNSIGNED)=m.year_id
+                JOIN student_academic_records r ON r.year_id=m.year_id
+                  AND r.student_id=CAST(SUBSTRING_INDEX(n.target_id,':',1) AS UNSIGNED)
+                JOIN students s ON s.student_id=r.student_id AND COALESCE(s.is_deleted,FALSE)=FALSE
+                  AND (s.retention_until IS NULL OR s.retention_until>=%s)
+                WHERE u.role=1 AND t.uuid=u.uuid AND COALESCE(t.is_deleted,FALSE)=FALSE AND (
+                    EXISTS (SELECT 1 FROM teacher_yearly_assignments a
+                        WHERE a.teacher_id=t.teachers_id AND a.is_active=TRUE AND a.year_id=r.year_id
+                          AND a.position IN ('정담임','부담임') AND a.grade=r.grade AND a.class=r.class)
+                    OR EXISTS (SELECT 1 FROM teacher_delegated_permissions dp
+                        WHERE dp.teacher_id=t.teachers_id AND dp.permission_code='DEMERIT_ALERT_RECEIVER')
+                )
+              ))""",
+                (actor.uuid, actor.role_code, kst_today()),
             )
             count = cur.rowcount
         await audit(conn, actor, "NOTIFICATION_READ_ALL", request=request, details={"updated_count": count})

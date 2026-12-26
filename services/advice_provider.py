@@ -8,7 +8,14 @@ import httpx
 
 from core.config import get_settings
 from core.exceptions import AppException
+from core.security import increment_counter_with_ttl
 from core.security_utils import safe_http_request
+from services.partd_dates import kst_today
+
+DAILY_CALLS = 1000
+USER_DAILY_CALLS = 30
+FAILURES_PER_MINUTE = 5
+COOLDOWN_SECONDS = 60
 
 TOPICS = (
     "봉사",
@@ -33,7 +40,17 @@ def topics(message):
     return [key for key in TOPICS if key in message]
 
 
-async def generate(task, metrics):
+async def reserve_call(redis, provider, uid):
+    if await redis.get(f"ai:open:{provider}"):
+        return False
+    # The date changes at midnight in Korea. TTL is only for pruning old buckets.
+    bucket = f"ai:requests:{kst_today()}"
+    if await increment_counter_with_ttl(redis, f"{bucket}:{uid}", 86400) > USER_DAILY_CALLS:
+        return False
+    return await increment_counter_with_ttl(redis, bucket, 86400) <= DAILY_CALLS
+
+
+async def generate(task, metrics, *, redis, uid):
     cfg = get_settings()
     provider = cfg.AI_PROVIDER
     if provider not in ("gemini", "openai") or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", cfg.AI_MODEL):
@@ -61,6 +78,8 @@ async def generate(task, metrics):
         }
     else:
         return None
+    if not await reserve_call(redis, provider, uid):
+        return None
     timeout = max(0.1, min(25, cfg.AI_TIMEOUT_SECONDS))
     try:
         async with asyncio.timeout(timeout):
@@ -79,15 +98,17 @@ async def generate(task, metrics):
                 or len(text) > 1500
                 or re.search(r"[<>@]|https?:|\]\(", text, re.IGNORECASE)
             ):
-                return None
+                raise ValueError("Invalid model response")
             return "LLM_" + provider.upper(), text.strip()
     except (TimeoutError, httpx.HTTPError, AppException, ValueError, TypeError, KeyError, IndexError, OSError):
+        if await increment_counter_with_ttl(redis, f"ai:failures:{provider}", 60) >= FAILURES_PER_MINUTE:
+            await redis.setex(f"ai:open:{provider}", COOLDOWN_SECONDS, "1")
         return None
 
 
-async def advise(data, key, task, metrics):
+async def advise(data, key, task, metrics, *, redis, uid):
     data.update(analysis_source="RULE_FALLBACK", fallback_used=True)
-    result = await generate(task, metrics)
+    result = await generate(task, metrics, redis=redis, uid=uid)
     if result:
         source, suggestion = result
         data[key] += "\n\n" + suggestion

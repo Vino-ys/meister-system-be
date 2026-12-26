@@ -91,11 +91,12 @@ async def draft(cur, sid, actor):
         FROM submissions b JOIN evaluation_items i ON i.item_id=b.item_id
         JOIN certification_areas a ON a.area_id=i.area_id
         JOIN students s ON s.student_id=b.student_id AND COALESCE(s.is_deleted,0)=0
+        LEFT JOIN users su ON su.uuid=s.uuid
         JOIN student_academic_records r ON r.student_id=b.student_id
             AND r.year_id=COALESCE(b.activity_year_id,a.year_id)
         JOIN teacher_yearly_assignments t ON t.year_id=r.year_id AND t.grade=r.grade AND t.class=r.class
             AND t.is_active=TRUE AND t.position IN ('정담임','부담임')
-        WHERE b.submission_id=%s AND t.teacher_id=%s AND (s.retention_until IS NULL OR s.retention_until>=%s)
+        WHERE COALESCE(su.is_deleted,0)=0 AND b.submission_id=%s AND t.teacher_id=%s AND (s.retention_until IS NULL OR s.retention_until>=%s)
         AND COALESCE(b.is_deleted,0)=0 FOR SHARE""",
         (sid, actor.teachers_id, kst_today()),
     )
@@ -146,6 +147,9 @@ async def prior_topic(cur, actor, body):
     return topics(previous["content"]) if previous else []
 
 
+CHAT_MESSAGE_LIMIT = 1000
+
+
 async def save_chat(actor, ip, body, data):
     key = body.conversation_id or str(uuid4())
     async with operation(actor, ip, "AI_CHAT_SAVE", "CONVERSATION", key) as (_, cur):
@@ -165,6 +169,23 @@ async def save_chat(actor, ip, body, data):
             VALUES(%s,'USER',%s),(%s,'ASSISTANT',%s)""",
             (key, body.message, key, data["reply"]),
         )
+        await cur.execute(
+            """SELECT m.message_id FROM chat_conversations c JOIN chat_messages m ON m.conversation_id=c.conversation_id
+            WHERE c.user_uuid=%s ORDER BY m.message_id DESC LIMIT 1 OFFSET %s""",
+            (actor.uuid, CHAT_MESSAGE_LIMIT),
+        )
+        cutoff = await cur.fetchone()
+        if cutoff:
+            await cur.execute(
+                """DELETE m FROM chat_messages m JOIN chat_conversations c ON c.conversation_id=m.conversation_id
+                WHERE c.user_uuid=%s AND m.message_id<=%s""",
+                (actor.uuid, cutoff["message_id"]),
+            )
+            await cur.execute(
+                """DELETE c FROM chat_conversations c LEFT JOIN chat_messages m ON m.conversation_id=c.conversation_id
+                WHERE c.user_uuid=%s AND m.message_id IS NULL""",
+                (actor.uuid,),
+            )
     data["conversation_id"] = key
     return data
 

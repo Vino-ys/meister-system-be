@@ -67,7 +67,8 @@ async def add_comments(cur, year_id, grade, class_no, students):
         """SELECT b.student_id,b.teacher_comment FROM submissions b
         JOIN evaluation_items i ON i.item_id=b.item_id JOIN certification_areas a ON a.area_id=i.area_id
         JOIN student_academic_records r ON r.student_id=b.student_id AND r.year_id=COALESCE(b.activity_year_id,a.year_id)
-        WHERE r.year_id=%s AND (%s IS NULL OR r.grade=%s) AND (%s IS NULL OR r.class=%s)
+        JOIN students s ON s.student_id=b.student_id LEFT JOIN users su ON su.uuid=s.uuid
+        WHERE COALESCE(su.is_deleted,0)=0 AND COALESCE(s.is_deleted,0)=0 AND r.year_id=%s AND (%s IS NULL OR r.grade=%s) AND (%s IS NULL OR r.class=%s)
         AND b.status_code IN (3,7,8) AND COALESCE(b.is_deleted,0)=0 AND b.teacher_comment IS NOT NULL
         ORDER BY b.submission_id""",
         (year_id, grade, grade, class_no, class_no),

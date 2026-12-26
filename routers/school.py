@@ -27,7 +27,7 @@ async def school_info(
     request: Request, actor: Actor = Depends(require_manager), redis: Any = Depends(get_redis)
 ) -> SrFormat[views.SchoolInfo]:
     await throttle(request, actor, redis, 30)
-    info = await neis.school_info()
+    info = await neis.school_info(redis)
     async with operation(actor, get_client_ip(request), "NEIS_SCHOOL_INFO", "SCHOOL"):
         return SrFormat.ok(data=info, message="나이스 학교 기본 정보를 조회했습니다.")
 
@@ -44,7 +44,7 @@ async def school_classes(
     ip = get_client_ip(request)
     async with operation(actor, ip, "NEIS_CLASSES", "ACADEMIC_YEAR", year) as (_, cur):
         target = await school_year(cur, year)
-    rows = await neis.classes(target["year"], grade)
+    rows = await neis.classes(target["year"], grade, redis=redis)
     async with operation(actor, ip, "NEIS_CLASS_ROSTER", "ACADEMIC_YEAR", target["year"]) as (_, cur):
         await neis.enrich(cur, target["year_id"], rows)
     return SrFormat.ok(data=rows, message="나이스 학급 목록을 조회했습니다.")

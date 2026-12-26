@@ -1,5 +1,6 @@
-"""Read-only session checks shared by stream polls and one-time export downloads."""
+"""Post-commit session revocation and read-only checks for streams and exports."""
 
+import logging
 import math
 import time
 
@@ -7,7 +8,17 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from core.config import get_settings
 from core.exceptions import AppException, ErrorCode
-from core.security import consume_one_time_key, get_client_ip, is_ip_in_allowlist
+from core.security import consume_one_time_key, get_client_ip, is_ip_in_allowlist, revoke_all_user_tokens
+
+
+async def revoke_committed_sessions(redis, uid):
+    """A Redis outage cannot undo the committed DB change or skip other accounts."""
+    try:
+        await revoke_all_user_tokens(redis, uid)
+        return True
+    except (AppException, OSError, TimeoutError, RuntimeError):
+        logging.getLogger(__name__).error("계정 변경 커밋 후 세션 폐기 실패. 감사 기록과 Redis 상태를 확인하세요.")
+        return False
 
 
 class ExportSession(BaseModel):

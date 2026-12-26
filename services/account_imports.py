@@ -2,7 +2,6 @@
 
 import json
 from io import BytesIO
-from secrets import token_urlsafe
 from time import monotonic
 from uuid import uuid4
 
@@ -12,7 +11,6 @@ from starlette.concurrency import run_in_threadpool
 
 from core.authorization import authenticate_bearer_token, require_admin
 from core.exceptions import AppException, ErrorCode
-from core.security import hash_password
 from core.security_utils import (
     DEFAULT_XLSX_PARSE_TIMEOUT_SECONDS,
     contains_excel_formula,
@@ -24,6 +22,8 @@ from services.promotion_roster import HEADERS
 
 COLUMNS = {**HEADERS, "아이디": "id", "이름": "name", "이메일": "email", "입학년도": "admission_year"}
 MAX_BYTES = 2 * 1024 * 1024
+# Invalid bcrypt encoding. Only verified password recovery can set a usable password.
+INVITE_ONLY_MARKER = "!UNSET_INVITE_ONLY!"
 
 
 def parse_accounts(data, student):
@@ -85,14 +85,14 @@ def parse_accounts(data, student):
         raise AppException(ErrorCode.INVALID_FILE_TYPE) from exc
 
 
-async def insert_account(cur, row, pw, student):
+async def insert_student_account(cur, row, pw):
     if not pw:
         raise AppException(ErrorCode.CONFLICT, "동기화 중 계정 정보가 변경됐습니다. 다시 시도하세요.")
     uid = str(uuid4())
     await cur.execute(
         """INSERT INTO users(uuid,id,email,password,role,must_change_password)
         VALUES(%s,%s,%s,%s,%s,TRUE)""",
-        (uid, row.id, row.email, pw, 0 if student else 1),
+        (uid, row.id, row.email, pw, 0),
     )
     return uid
 
@@ -134,7 +134,7 @@ async def place_student(cur, row, year, year_id, pw, sync):
     else:
         if row.admission_year and row.admission_year > year:
             raise AppException(ErrorCode.VALIDATION_ERROR)
-        uid = await insert_account(cur, row, pw, True)
+        uid = await insert_student_account(cur, row, pw)
         await cur.execute(
             """INSERT INTO students(uuid,student_uid,admission_year,name,email)
             VALUES(%s,%s,%s,%s,%s)""",
@@ -168,13 +168,8 @@ async def import_accounts(actor, ip, data, year=None, sync=None, progress=None, 
                 (json.dumps([row.student_uid for row in rows]),),
             )
             known = {r["student_uid"].casefold() for r in await cur.fetchall()}
-    # No shared initial password. Users set their own password through verified email recovery.
-    hashes = []
-    for i, row in enumerate(rows):
-        existing = student and row.student_uid.casefold() in known
-        hashes.append(None if existing else await hash_password(token_urlsafe(32)))
-        if progress and i % 10 == 0:
-            await progress(i, len(rows))
+    if progress:
+        await progress(0, len(rows))
     action = "NEIS_SYNC" if sync else "ACCOUNT_IMPORT"
     created = 0
     async with operation(actor, ip, action, "STUDENT" if student else "TEACHER", year, {"count": len(rows)}) as (
@@ -193,7 +188,8 @@ async def import_accounts(actor, ip, data, year=None, sync=None, progress=None, 
                 (year_id,),
             )
             await cur.fetchall()
-            for row, pw in zip(rows, hashes, strict=True):
+            for row in rows:
+                pw = None if row.student_uid.casefold() in known else INVITE_ONLY_MARKER
                 created += await place_student(cur, row, year, year_id, pw, sync)
             await cur.execute(
                 """SELECT grade,class,number FROM student_academic_records WHERE year_id=%s
@@ -204,10 +200,17 @@ async def import_accounts(actor, ip, data, year=None, sync=None, progress=None, 
             if any((r.grade, r.class_no, r.number) in conflicts for r in rows):
                 raise AppException(ErrorCode.CONFLICT, "이미 배정된 학급 번호입니다.")
         else:
-            for row, pw in zip(rows, hashes, strict=True):
-                uid = await insert_account(cur, row, pw, False)
-                await cur.execute("INSERT INTO teachers(uuid,name,email) VALUES(%s,%s,%s)", (uid, row.name, row.email))
-                created += 1
+            teachers = [(str(uuid4()), row) for row in rows]
+            await cur.executemany(
+                """INSERT INTO users(uuid,id,email,password,role,must_change_password)
+                VALUES(%s,%s,%s,%s,1,TRUE)""",
+                [(uid, row.id, row.email, INVITE_ONLY_MARKER) for uid, row in teachers],
+            )
+            await cur.executemany(
+                "INSERT INTO teachers(uuid,name,email) VALUES(%s,%s,%s)",
+                [(uid, row.name, row.email) for uid, row in teachers],
+            )
+            created = len(teachers)
     if sync:
         return {"synced_count": len(rows), "updated_students": len(rows) - created, "new_students": created}
     result = {"total_rows": len(rows), "created_count": created, "failed_count": 0}

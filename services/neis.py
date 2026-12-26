@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import binascii
+import json
 import re
 from datetime import datetime
 from pathlib import Path
@@ -13,6 +14,7 @@ from core.config import get_settings
 from core.exceptions import AppException, ErrorCode
 from core.security_utils import safe_http_request
 from services.account_imports import MAX_BYTES, import_accounts
+from services.partd_dates import kst_today
 
 SCHOOL = "부산소프트웨어마이스터고등학교"
 OFFICE = "C10"
@@ -44,13 +46,16 @@ async def fetch(resource, **params):
         raise AppException(ErrorCode.SERVICE_UNAVAILABLE, "나이스 응답을 확인할 수 없습니다.") from None
 
 
-async def school_info():
+async def school_info(redis=None):
+    key = "neis:school:v1"
+    if redis is not None and (cached := await redis.get(key)):
+        return json.loads(cached)
     rows = await fetch("schoolInfo", SCHUL_NM=SCHOOL)
     try:
         (school,) = [r for r in rows if r["SCHUL_NM"] == SCHOOL and r["ATPT_OFCDC_SC_CODE"] == OFFICE]
         if not all(isinstance(school[k], str) and school[k].strip() for k in ("SD_SCHUL_CODE", "ATPT_OFCDC_SC_NM")):
             raise ValueError
-        return {
+        info = {
             "school_code": school["SD_SCHUL_CODE"],
             "school_name": SCHOOL,
             "office_code": OFFICE,
@@ -58,12 +63,18 @@ async def school_info():
             "established_date": datetime.strptime(school["FOND_YMD"], "%Y%m%d").date().isoformat(),
             "api_status": "ONLINE",
         }
+        if redis is not None:
+            await redis.setex(key, 3600, json.dumps(info))
+        return info
     except (KeyError, ValueError, TypeError):
         raise AppException(ErrorCode.SERVICE_UNAVAILABLE) from None
 
 
-async def classes(year, grade):
-    school = await school_info()
+async def classes(year, grade, *, redis):
+    key = f"neis:classes:v1:{year}"
+    if cached := await redis.get(key):
+        return [row for row in json.loads(cached) if grade is None or grade == row["grade"]]
+    school = await school_info(redis)
     rows = await fetch("classInfo", SD_SCHUL_CODE=school["school_code"], AY=year)
     result = {}
     for row in rows:
@@ -71,8 +82,6 @@ async def classes(year, grade):
             if row["SD_SCHUL_CODE"] != school["school_code"] or int(row["AY"]) != year:
                 continue
             g = int(row["GRADE"])
-            if grade and g != grade:
-                continue
             label = str(row["CLASS_NM"])
             number = int(re.search(r"(\d+)\s*반?$", label)[1])
             if g not in (1, 2, 3) or not 1 <= number <= 127:
@@ -84,16 +93,19 @@ async def classes(year, grade):
             result[g, number] = {"year": year, "grade": g, "class_no": number, "class_name": f"{dept} {name}".strip()}
         except (KeyError, TypeError, ValueError):
             raise AppException(ErrorCode.SERVICE_UNAVAILABLE, "나이스 학급 정보를 확인하세요.") from None
-    return [result[key] for key in sorted(result)]
+    public_rows = [result[pair] for pair in sorted(result)]
+    # Cache only the public API result. Counts and homeroom assignments are always live.
+    await redis.setex(key, 300, json.dumps(public_rows))
+    return [row for row in public_rows if grade is None or grade == row["grade"]]
 
 
 async def enrich(cur, year_id, rows):
     await cur.execute(
         """SELECT r.grade,r.class,COUNT(*) n FROM student_academic_records r
-        JOIN students s ON s.student_id=r.student_id WHERE r.year_id=%s AND COALESCE(s.is_deleted,0)=0
-        AND r.record_status NOT IN ('TRANSFERRED_OUT','DROPPED_OUT','LEAVE')
+        JOIN students s ON s.student_id=r.student_id LEFT JOIN users su ON su.uuid=s.uuid WHERE r.year_id=%s AND COALESCE(s.is_deleted,0)=0 AND COALESCE(su.is_deleted,0)=0
+        AND (s.retention_until IS NULL OR s.retention_until>=%s) AND r.record_status NOT IN ('TRANSFERRED_OUT','DROPPED_OUT','LEAVE')
         GROUP BY r.grade,r.class""",
-        (year_id,),
+        (year_id, kst_today()),
     )
     counts = {(r["grade"], r["class"]): r["n"] for r in await cur.fetchall()}
     await cur.execute(
