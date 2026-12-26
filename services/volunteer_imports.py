@@ -43,6 +43,23 @@ def award_row(item, sid, year):
     }
 
 
+async def require_import_permission(conn, actor):
+    if actor.role == "admin":
+        return
+    if actor.role != "teacher" or actor.teachers_id is None:
+        raise AppException(ErrorCode.FORBIDDEN)
+    async with conn.cursor(cursor=DictCursor) as cur:
+        await cur.execute(
+            """SELECT t.teachers_id FROM teachers t
+            JOIN teacher_delegated_permissions dp ON dp.teacher_id=t.teachers_id
+            WHERE t.uuid=%s AND t.teachers_id=%s AND COALESCE(t.is_deleted,FALSE)=FALSE
+              AND dp.permission_code='EXCEL_UPLOAD' FOR SHARE""",
+            (actor.uuid, actor.teachers_id),
+        )
+        if await cur.fetchone() is None:
+            raise AppException(ErrorCode.FORBIDDEN)
+
+
 async def match_student(conn, uid, year_id):
     async with conn.cursor(cursor=DictCursor) as cur:
         await cur.execute(
@@ -63,6 +80,8 @@ async def match_student(conn, uid, year_id):
 async def preview(database, actor, file, source, redis, *, request=None):
     if actor.role not in {"teacher", "admin"}:
         raise AppException(ErrorCode.FORBIDDEN)
+    async with database() as conn:
+        await require_import_permission(conn, actor)
     if not file.filename or not file.filename.lower().endswith(".xlsx"):
         raise AppException(ErrorCode.INVALID_FILE_TYPE)
     saved = await save_plan_attachment(file, actor, redis, category="volunteer_records")
@@ -86,6 +105,7 @@ async def preview(database, actor, file, source, redis, *, request=None):
             if year["status"] != "ACTIVE":
                 raise AppException(ErrorCode.INACTIVE_YEAR)
             await lock_actor(conn, actor)
+            await require_import_permission(conn, actor)
             for rownum, item in items:
                 try:
                     sid = await match_student(conn, item.student_uid, year["year_id"])
@@ -144,6 +164,7 @@ async def preview(database, actor, file, source, redis, *, request=None):
 async def confirm(conn, actor, payload, redis, *, request=None):
     if actor.role not in {"teacher", "admin"}:
         raise AppException(ErrorCode.FORBIDDEN)
+    await require_import_permission(conn, actor)
     raw = await consume_one_time_key(redis, f"partc:volunteer:preview:{actor.uuid}:{payload.preview_token}")
     if raw is None:
         raise AppException(ErrorCode.NOT_FOUND)
@@ -159,6 +180,7 @@ async def confirm(conn, actor, payload, redis, *, request=None):
         if year["year_id"] != body["year_id"]:
             raise AppException(ErrorCode.INACTIVE_YEAR)
         await lock_actor(conn, actor)
+        await require_import_permission(conn, actor)
         items = sorted(body["items"], key=lambda r: (r["student_id"], r["row"]))
         for sid in sorted({r["student_id"] for r in items}):
             await lock_eligible_target(conn, actor, sid, year["year_id"], disciplinary=False, request=request)

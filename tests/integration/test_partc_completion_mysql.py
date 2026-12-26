@@ -102,6 +102,11 @@ async def env(monkeypatch, tmp_path):
             (actors[5].teachers_id, actors[4].uuid),
         )
 
+        await cur.execute(
+            "INSERT INTO teacher_delegated_permissions(teacher_id,permission_code,granted_by_uuid) VALUES(%s,'EXCEL_UPLOAD',%s)",
+            (actors[2].teachers_id, actors[4].uuid),
+        )
+
     async def dbdep():
         async with database() as c:
             yield c
@@ -395,13 +400,26 @@ async def test_excel_preview_owner_once_duplicate_and_skip_errors(env):
         archive.writestr("test-padding.bin", bytes(2 * 1024 * 1024))
     data = large_workbook.getvalue()
     assert len(data) > 2 * 1024 * 1024
+    assert (await upload(c, h, data, who=3)).status_code == 403
     r = await upload(c, h, data)
     assert r.status_code == 200, r.text
     p = r.json()["data"]
     assert p["valid_rows_count"] == p["error_rows_count"] == 1 and "student_uid" not in json.dumps(p["errors"])
     token = p["preview_token"]
     path = "/api/v2/volunteer/records/upload-excel/confirm"
-    assert (await c.post(path, headers=h(3), json={"preview_token": token, "skip_errors": True})).status_code == 404
+    assert (await c.post(path, headers=h(3), json={"preview_token": token, "skip_errors": True})).status_code == 403
+    async with database() as conn, conn.cursor() as cur:
+        await cur.execute(
+            "DELETE FROM teacher_delegated_permissions WHERE teacher_id=%s AND permission_code='EXCEL_UPLOAD'",
+            (a[2].teachers_id,),
+        )
+    revoked = await c.post(path, headers=h(2), json={"preview_token": token, "skip_errors": True})
+    assert revoked.status_code == 403
+    async with database() as conn, conn.cursor() as cur:
+        await cur.execute(
+            "INSERT INTO teacher_delegated_permissions(teacher_id,permission_code,granted_by_uuid) VALUES(%s,'EXCEL_UPLOAD',%s)",
+            (a[2].teachers_id, a[4].uuid),
+        )
     r = await c.post(path, headers=h(2), json={"preview_token": token, "skip_errors": True})
     assert r.status_code == 200 and r.json()["data"]["applied_count"] == 1, r.text
     assert (await c.post(path, headers=h(2), json={"preview_token": token, "skip_errors": True})).status_code == 404
