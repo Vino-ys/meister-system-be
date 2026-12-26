@@ -54,7 +54,7 @@ async def list_points(conn, actor, paging, *, student_id=None, year=None, kind=N
                 ON sar.student_id=s.student_id AND sar.year_id=m.year_id
                 WHERE m.year_id=%s AND COALESCE(m.is_deleted,FALSE)=FALSE
                 AND COALESCE(s.is_deleted,FALSE)=FALSE
-                  AND (s.retention_until IS NULL OR s.retention_until>=CURDATE()) AND u.is_deleted=FALSE
+                  AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR)) AND u.is_deleted=FALSE
                 AND (%s IS NULL OR m.student_id=%s) AND (%s IS NULL OR m.type=%s)
                 AND (%s IS NULL OR sar.grade=%s) AND (%s IS NULL OR sar.`class`=%s)
                 AND (%s IS NULL OR m.teachers_id=%s)""",
@@ -69,7 +69,7 @@ async def list_points(conn, actor, paging, *, student_id=None, year=None, kind=N
                 LEFT JOIN merit_rules r ON r.rule_id=m.rule_id LEFT JOIN teachers t ON t.teachers_id=m.teachers_id
                 WHERE m.year_id=%s AND COALESCE(m.is_deleted,FALSE)=FALSE
                 AND COALESCE(s.is_deleted,FALSE)=FALSE
-                  AND (s.retention_until IS NULL OR s.retention_until>=CURDATE()) AND u.is_deleted=FALSE
+                  AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR)) AND u.is_deleted=FALSE
                 AND (%s IS NULL OR m.student_id=%s) AND (%s IS NULL OR m.type=%s)
                 AND (%s IS NULL OR sar.grade=%s) AND (%s IS NULL OR sar.`class`=%s)
                 AND (%s IS NULL OR m.teachers_id=%s)
@@ -108,7 +108,7 @@ async def threshold_panel(conn, actor, paging, *, level, grade=None, class_no=No
                 JOIN student_academic_records sar ON sar.student_id=s.student_id AND sar.year_id=m.year_id
                 WHERE m.year_id=%s AND COALESCE(m.is_deleted,FALSE)=FALSE AND m.is_reflected=TRUE
                   AND COALESCE(s.is_deleted,FALSE)=FALSE
-                  AND (s.retention_until IS NULL OR s.retention_until>=CURDATE()) AND u.is_deleted=FALSE AND sar.grade=%s AND sar.`class`=%s
+                  AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR)) AND u.is_deleted=FALSE AND sar.grade=%s AND sar.`class`=%s
                 GROUP BY s.student_id,s.name,sar.grade,sar.`class`,sar.number
                 HAVING demerit_points-merit_points>=%s
                 ORDER BY demerit_points-merit_points DESC,s.student_id LIMIT %s OFFSET %s""",

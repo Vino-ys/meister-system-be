@@ -49,7 +49,7 @@ async def match_student(conn, uid, year_id):
             """SELECT s.student_id FROM students s JOIN users u ON u.uuid=s.uuid
             JOIN student_academic_records sar ON sar.student_id=s.student_id
             WHERE s.student_uid=%s AND sar.year_id=%s AND COALESCE(s.is_deleted,FALSE)=FALSE
-                  AND (s.retention_until IS NULL OR s.retention_until>=CURDATE())
+                  AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR))
             AND u.is_deleted=FALSE AND u.role=0 AND s.enrollment_status IN ('ENROLLED','RETAINED')
             AND sar.record_status IN ('ACTIVE','RETAINED','TRANSFERRED_IN')""",
             (uid, year_id),

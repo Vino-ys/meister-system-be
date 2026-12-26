@@ -56,7 +56,7 @@ async def send_thresholds(conn, sid, year_id):
                 await cur.execute(
                     """INSERT INTO notifications
                     (recipient_uuid,category,title,message,target_type,target_id)
-                    SELECT %s,'DEMERIT_ALERT','벌점 단계 안내','담당 학생의 벌점 단계 패널을 확인해 주세요.',
+                    SELECT %s,'DEMERIT_ALERT','벌점 단계 안내','알림 센터에서 벌점 단계 안내를 확인해 주세요.',
                         'MERIT_THRESHOLD',%s WHERE NOT EXISTS (
                         SELECT 1 FROM notifications WHERE recipient_uuid=%s
                         AND target_type='MERIT_THRESHOLD' AND target_id=%s)""",

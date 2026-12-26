@@ -5,13 +5,13 @@ from decimal import Decimal
 from asyncmy.cursors import DictCursor
 
 from core.exceptions import AppException, ErrorCode
-from schemas.volunteer_statistics import CriteriaUpdate, CriteriaView
+from schemas.volunteer_statistics import GRADUATION_HOURS, CriteriaUpdate, CriteriaView
 from services.volunteer_access import lock_actor
 from services.volunteer_audit import audit_plan
 from services.volunteer_db import plan_transaction
 
 DEFAULTS = {
-    "graduation_goal_hours": Decimal(85),
+    "graduation_goal_hours": GRADUATION_HOURS,
     "weekday_daily_cap_hours": Decimal(2),
     "weekday_max_special_cap_hours": Decimal(8),
     "holiday_daily_cap_hours": Decimal(8),

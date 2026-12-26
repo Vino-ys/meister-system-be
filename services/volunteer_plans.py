@@ -108,7 +108,7 @@ async def _eligible_student(conn: Any, student_id: int, year_id: int) -> None:
                AND s.enrollment_status IN ('ENROLLED', 'RETAINED')
                AND sar.record_status IN ('ACTIVE', 'RETAINED', 'TRANSFERRED_IN')
                AND COALESCE(s.is_deleted, FALSE) = FALSE
-                  AND (s.retention_until IS NULL OR s.retention_until>=CURDATE()) FOR SHARE""",
+                  AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR)) FOR SHARE""",
             (student_id, year_id),
         )
         if await cur.fetchone() is None:

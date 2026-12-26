@@ -12,16 +12,18 @@ from schemas.volunteer_statistics import SemesterHours, SummaryPage, SummaryRow,
 from services.calculator import calculate_cumulative_certification
 from services.partc_scope import academic_year, audit_scope_denials, class_scope
 from services.volunteer_audit import audit_plan
+from services.volunteer_criteria import read_limits
 from services.volunteer_db import plan_transaction
 
 
-def completion(hours):
+def completion(hours, goal):
     # SSOT 인증 엔진에서 봉사 충족 여부를 판단합니다.
     result = calculate_cumulative_certification(
         [],
         [],
         [],
         [{"approved_hours": hours, "status": "APPROVED", "is_counted_as_volunteer": True, "is_disciplinary": False}],
+        required_volunteer_hours=goal,
     )
     return result["volunteerRequirementMet"]
 
@@ -30,6 +32,7 @@ def completion(hours):
 async def student_stats(conn, actor, sid, *, year=None, request=None, authorizer=None, semester=None):
     async with plan_transaction(conn):
         ay = await academic_year(conn, year)
+        goal = (await read_limits(conn, ay["year_id"]))["graduation_goal_hours"]
         if actor.role == "teacher":
             await class_scope(conn, actor, ay["year_id"], request=request)
         if authorizer is not None:
@@ -42,7 +45,7 @@ async def student_stats(conn, actor, sid, *, year=None, request=None, authorizer
             await cur.execute(
                 """SELECT s.student_id FROM students s JOIN users u ON u.uuid=s.uuid
                 WHERE s.student_id=%s AND COALESCE(s.is_deleted,FALSE)=FALSE
-                  AND (s.retention_until IS NULL OR s.retention_until>=CURDATE()) AND u.is_deleted=FALSE""",
+                  AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR)) AND u.is_deleted=FALSE""",
                 (sid,),
             )
             if await cur.fetchone() is None:
@@ -88,11 +91,11 @@ async def student_stats(conn, actor, sid, *, year=None, request=None, authorizer
         await audit_plan(conn, actor, "VOLUNTEER_STATS_READ", sid, request=request)
         return VolunteerStats(
             student_id=sid,
-            goal_hours=85,
+            goal_hours=goal,
             cumulative_hours=total,
-            achievement_percentage=(total * 100 / 85).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
-            is_satisfied=completion(total),
-            hours_needed=max(Decimal(0), 85 - total),
+            achievement_percentage=(total * 100 / goal).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+            is_satisfied=completion(total, goal),
+            hours_needed=max(Decimal(0), goal - total),
             by_source=sources,
             by_semester=[
                 SemesterHours(year=k[0], semester=k[1], hours=h)
@@ -108,8 +111,9 @@ async def student_stats(conn, actor, sid, *, year=None, request=None, authorizer
 async def summary(conn, actor, paging, *, year=None, grade=None, class_no=None, unmet_only=False, request=None):
     async with plan_transaction(conn):
         ay = await academic_year(conn, year)
+        goal = (await read_limits(conn, ay["year_id"]))["graduation_goal_hours"]
         scope = await class_scope(conn, actor, ay["year_id"], grade=grade, class_no=class_no, request=request)
-        params = (ay["year_id"], scope["grade"], scope["grade"], scope["class_no"], scope["class_no"], unmet_only)
+        params = (ay["year_id"], scope["grade"], scope["grade"], scope["class_no"], scope["class_no"], unmet_only, goal)
         # 집계 후 필터/총계/페이지를 적용하므로 페이지 밖 학생은 로드하지 않습니다.
         async with conn.cursor(cursor=DictCursor) as cur:
             await cur.execute(
@@ -122,10 +126,10 @@ async def summary(conn, actor, paging, *, year=None, grade=None, class_no=None, 
                 JOIN student_academic_records sar ON sar.student_id=s.student_id AND sar.year_id=%s
                 LEFT JOIN volunteer_records vr ON vr.student_id=s.student_id
                 WHERE COALESCE(s.is_deleted,FALSE)=FALSE
-                  AND (s.retention_until IS NULL OR s.retention_until>=CURDATE()) AND u.is_deleted=FALSE
+                  AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR)) AND u.is_deleted=FALSE
                   AND (%s IS NULL OR sar.grade=%s) AND (%s IS NULL OR sar.`class`=%s)
                 GROUP BY s.student_id,s.name,sar.grade,sar.`class`,sar.number
-                HAVING (%s=FALSE OR cumulative_hours<85)
+                HAVING (%s=FALSE OR cumulative_hours<%s)
                 ORDER BY s.student_id LIMIT %s OFFSET %s""",
                 (*params, paging.size, paging.offset),
             )
@@ -139,9 +143,9 @@ async def summary(conn, actor, paging, *, year=None, grade=None, class_no=None, 
                       ON sar.student_id=s.student_id AND sar.year_id=%s
                     LEFT JOIN volunteer_records vr ON vr.student_id=s.student_id
                     WHERE COALESCE(s.is_deleted,FALSE)=FALSE
-                  AND (s.retention_until IS NULL OR s.retention_until>=CURDATE()) AND u.is_deleted=FALSE
+                  AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR)) AND u.is_deleted=FALSE
                       AND (%s IS NULL OR sar.grade=%s) AND (%s IS NULL OR sar.`class`=%s)
-                    GROUP BY s.student_id HAVING (%s=FALSE OR hours<85)) scoped""",
+                    GROUP BY s.student_id HAVING (%s=FALSE OR hours<%s)) scoped""",
                     params,
                 )
                 empty_total = int((await cur.fetchone())["total"])
@@ -154,8 +158,8 @@ async def summary(conn, actor, paging, *, year=None, grade=None, class_no=None, 
                     name=r["name"],
                     student_number=r["student_number"],
                     cumulative_hours=r["cumulative_hours"],
-                    is_satisfied=completion(r["cumulative_hours"]),
-                    hours_needed=max(Decimal(0), 85 - r["cumulative_hours"]),
+                    is_satisfied=completion(r["cumulative_hours"], goal),
+                    hours_needed=max(Decimal(0), goal - r["cumulative_hours"]),
                 )
                 for r in rows
             ],

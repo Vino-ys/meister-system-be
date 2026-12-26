@@ -207,3 +207,11 @@ async def test_every_new_route_rejects_unauthenticated_before_db_or_body(method,
     finally:
         app.dependency_overrides.clear()
         app.dependency_overrides.update(old)
+
+
+def test_completion_passes_the_selected_year_goal_to_calculator():
+    from services.volunteer_statistics import completion
+
+    hours = Decimal("84.5")
+    assert completion(hours, Decimal("84.5"))
+    assert not completion(hours, Decimal(85))

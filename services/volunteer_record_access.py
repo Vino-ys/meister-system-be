@@ -21,7 +21,7 @@ async def fetch_visible_record(conn: Any, actor: Actor, volunteer_id: int) -> di
                JOIN users u ON u.uuid = s.uuid
                WHERE vr.volunteer_id = %s AND vr.is_deleted = FALSE
                AND COALESCE(s.is_deleted, FALSE) = FALSE
-                  AND (s.retention_until IS NULL OR s.retention_until>=CURDATE()) AND u.is_deleted = FALSE
+                  AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR)) AND u.is_deleted = FALSE
                AND (%s = 'admin' OR (%s = 'student' AND vr.student_id = %s)
                     OR (%s = 'teacher' AND EXISTS (
                       SELECT 1 FROM student_academic_records sar
@@ -74,7 +74,7 @@ async def fetch_record_page(
                JOIN students s ON s.student_id = vr.student_id JOIN users u ON u.uuid = s.uuid
                JOIN academic_years ay ON ay.year_id = vr.year_id
                WHERE vr.is_deleted = FALSE AND COALESCE(s.is_deleted, FALSE) = FALSE
-                  AND (s.retention_until IS NULL OR s.retention_until>=CURDATE()) AND u.is_deleted = FALSE
+                  AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR)) AND u.is_deleted = FALSE
                AND (%s IS NULL OR vr.student_id = %s) AND (%s IS NULL OR vr.status = %s)
                AND (%s IS NULL OR ay.year = %s)
                AND (%s IS NULL OR vr.source = %s) AND (%s IS NULL OR vr.semester = %s)
@@ -99,7 +99,7 @@ async def fetch_record_page(
                FROM volunteer_records vr JOIN students s ON s.student_id = vr.student_id
                JOIN users u ON u.uuid = s.uuid JOIN academic_years ay ON ay.year_id = vr.year_id
                WHERE vr.is_deleted = FALSE AND COALESCE(s.is_deleted, FALSE) = FALSE
-                  AND (s.retention_until IS NULL OR s.retention_until>=CURDATE()) AND u.is_deleted = FALSE
+                  AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR)) AND u.is_deleted = FALSE
                AND (%s IS NULL OR vr.student_id = %s) AND (%s IS NULL OR vr.status = %s)
                AND (%s IS NULL OR ay.year = %s)
                AND (%s IS NULL OR vr.source = %s) AND (%s IS NULL OR vr.semester = %s)

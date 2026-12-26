@@ -101,7 +101,7 @@ async def fetch_visible_plan(conn: Any, actor: Actor, plan_id: int) -> dict:
                JOIN users u ON u.uuid = s.uuid
                WHERE vp.plan_id = %s AND vp.is_deleted = FALSE
                AND COALESCE(s.is_deleted, FALSE) = FALSE
-                  AND (s.retention_until IS NULL OR s.retention_until>=CURDATE()) AND u.is_deleted = FALSE
+                  AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR)) AND u.is_deleted = FALSE
                AND (%s = 'admin' OR (%s = 'student' AND vp.student_id = %s)
                     OR (%s = 'teacher' AND EXISTS (
                       SELECT 1 FROM student_academic_records sar
@@ -148,7 +148,7 @@ async def fetch_plan_page(
                JOIN students s ON s.student_id = vp.student_id JOIN users u ON u.uuid = s.uuid
                JOIN academic_years ay ON ay.year_id = vp.year_id
                WHERE vp.is_deleted = FALSE AND COALESCE(s.is_deleted, FALSE) = FALSE
-                  AND (s.retention_until IS NULL OR s.retention_until>=CURDATE()) AND u.is_deleted = FALSE
+                  AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR)) AND u.is_deleted = FALSE
                AND (%s IS NULL OR vp.student_id = %s) AND (%s IS NULL OR vp.status = %s)
                AND (%s IS NULL OR ay.year = %s)
                AND (%s = 'admin' OR (%s = 'student' AND vp.student_id = %s)
@@ -171,7 +171,7 @@ async def fetch_plan_page(
                FROM volunteer_plans vp JOIN students s ON s.student_id = vp.student_id
                JOIN users u ON u.uuid = s.uuid JOIN academic_years ay ON ay.year_id = vp.year_id
                WHERE vp.is_deleted = FALSE AND COALESCE(s.is_deleted, FALSE) = FALSE
-                  AND (s.retention_until IS NULL OR s.retention_until>=CURDATE()) AND u.is_deleted = FALSE
+                  AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR)) AND u.is_deleted = FALSE
                AND (%s IS NULL OR vp.student_id = %s) AND (%s IS NULL OR vp.status = %s)
                AND (%s IS NULL OR ay.year = %s)
                AND (%s = 'admin' OR (%s = 'student' AND vp.student_id = %s)
@@ -223,7 +223,7 @@ async def lock_mutation_scope(conn: Any, actor: Actor, visible: dict, *, review:
                JOIN student_academic_records sar ON sar.student_id = s.student_id
                WHERE s.student_id = %s AND sar.year_id = %s
                AND COALESCE(s.is_deleted, FALSE) = FALSE
-                  AND (s.retention_until IS NULL OR s.retention_until>=CURDATE()) AND u.is_deleted = FALSE FOR SHARE""",
+                  AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR)) AND u.is_deleted = FALSE FOR SHARE""",
             (visible["student_id"], visible["year_id"]),
         )
         student = await cur.fetchone()
