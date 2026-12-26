@@ -102,10 +102,12 @@ def test_excel_multipart_uses_only_the_upload_body_limit():
             {"student_id": 1, "rule_code": "DM-1", "reason": "test", "occurred_at": "2035-03-05", "teachers_id": 5},
         ),
         (PointUpdate, {"is_deleted": True}),
-        (PointUpdate, {"points": None}),
-        (PointUpdate, {"points": "1000.00"}),
-        (PointUpdate, {"points": "-1000.00"}),
+        (PointUpdate, {"version": 1, "points": None}),
+        (PointUpdate, {"version": 1, "points": "1000.00"}),
+        (PointUpdate, {"version": 1, "points": "-1000.00"}),
         (PointUpdate, {}),
+        (PointUpdate, {"version": 1}),
+        (PointUpdate, {"version": True, "reason": "사유"}),
         (RuleUpdate, {"type": None}),
         (RuleCreate, {"code": "DM-1", "name": "test", "type": "DEMERIT", "points": "NaN"}),
         (CriteriaUpdate, {"year": 2035, "total_target_hours": 84}),
@@ -121,12 +123,12 @@ def test_strict_contract_blocks_mass_assignment_null_nan_and_weakened_limits(mod
 
 
 def test_point_patch_schema_allows_omission_and_rejects_explicit_null():
-    assert PointUpdate(reason="사유").model_dump(exclude_unset=True) == {"reason": "사유"}
+    assert PointUpdate(version=1, reason="사유").model_dump(exclude_unset=True) == {"version": 1, "reason": "사유"}
     properties = PointUpdate.model_json_schema()["properties"]
     for field in ("points", "reason", "occurred_at"):
         assert {"type": "null"} not in properties[field].get("anyOf", [])
         with pytest.raises(ValidationError):
-            PointUpdate.model_validate({field: None})
+            PointUpdate.model_validate({"version": 1, field: None})
 
 
 def test_net_demerit_decimal_ssot_no_premature_rounding():

@@ -62,7 +62,7 @@ async def list_points(conn, actor, paging, *, student_id=None, year=None, kind=N
             )
             total = int((await cur.fetchone())["total"])
             await cur.execute(
-                """SELECT m.merits_point_id,m.student_id,m.type,m.points,m.occurred_at,m.reason,
+                """SELECT m.merits_point_id,m.version,m.student_id,m.type,m.points,m.occurred_at,m.reason,
                 r.title AS rule_name,t.name AS assigned_by_name FROM merits m
                 JOIN students s ON s.student_id=m.student_id JOIN users u ON u.uuid=s.uuid
                 JOIN student_academic_records sar ON sar.student_id=s.student_id AND sar.year_id=m.year_id

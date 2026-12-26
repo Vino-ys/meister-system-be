@@ -6,6 +6,7 @@ from core.authorization import authorize_point_grant, authorize_point_mutation, 
 from core.exceptions import AppException, ErrorCode
 from schemas.points import PointDeleted, PointView
 from services.merit_rules import validate_sign
+from services.partd_dates import kst_today
 from services.point_alerts import send_thresholds
 from services.volunteer_access import lock_actor
 from services.volunteer_audit import audit_plan
@@ -21,14 +22,14 @@ async def point_row(conn, pid, *, lock=False):
         if lock:
             await cur.execute(
                 """SELECT merits_point_id,student_id,teachers_id,year_id,grade,rule_id,type,points,
-                reason,related_area,occurred_at,is_reflected FROM merits
+                reason,related_area,occurred_at,is_reflected,version FROM merits
                 WHERE merits_point_id=%s AND COALESCE(is_deleted,FALSE)=FALSE FOR UPDATE""",
                 (pid,),
             )
         else:
             await cur.execute(
                 """SELECT merits_point_id,student_id,teachers_id,year_id,grade,rule_id,type,points,
-                reason,related_area,occurred_at,is_reflected FROM merits
+                reason,related_area,occurred_at,is_reflected,version FROM merits
                 WHERE merits_point_id=%s AND COALESCE(is_deleted,FALSE)=FALSE""",
                 (pid,),
             )
@@ -41,6 +42,7 @@ async def point_row(conn, pid, *, lock=False):
 def point_view(row, *, name=None, teacher=None, net=0, alert=False, level=None):
     return PointView(
         point_id=row["merits_point_id"],
+        version=row["version"],
         student_id=row["student_id"],
         rule_name=name,
         type="MERIT" if row["type"] == "+" else "DEMERIT",
@@ -88,6 +90,8 @@ async def create_point(conn, actor, payload, *, request=None):
     authorize_point_grant(actor)
     async with plan_transaction(conn):
         year = await _active_year(conn)
+        if payload.occurred_at > kst_today():
+            raise AppException(ErrorCode.VALIDATION_ERROR)
         semester_for(payload.occurred_at, year["year"])
         await lock_actor(conn, actor)
         await lock_eligible_target(
@@ -185,15 +189,34 @@ async def mutate_point(conn, actor, pid, *, payload=None, delete=False, request=
                 await cur.execute("UPDATE merits SET is_deleted=TRUE,deleted_at=NOW() WHERE merits_point_id=%s", (pid,))
             else:
                 changes = payload.model_dump(exclude_unset=True)
+                version = changes.pop("version")
+                if version != before["version"]:
+                    raise AppException(ErrorCode.OPTIMISTIC_LOCK_CONFLICT)
                 signed = changes.get("points", abs(before["points"]) * (1 if before["type"] == "+" else -1))
                 validate_sign("MERIT" if before["type"] == "+" else "DEMERIT", signed)
                 occurred = changes.get("occurred_at", before["occurred_at"])
+                if "points" in changes:
+                    await cur.execute(
+                        """SELECT type,default_points FROM merit_rules
+                        WHERE rule_id=%s AND year_id=%s AND is_active=TRUE FOR SHARE""",
+                        (before["rule_id"], before["year_id"]),
+                    )
+                    rule = await cur.fetchone()
+                    kind = "MERIT" if before["type"] == "+" else "DEMERIT"
+                    if rule is None or rule["type"] != kind or abs(signed) > abs(rule["default_points"]):
+                        raise AppException(ErrorCode.VALIDATION_ERROR)
+                if occurred > kst_today():
+                    raise AppException(ErrorCode.VALIDATION_ERROR)
                 semester_for(occurred, year["year"])
                 after.update(points=abs(signed), reason=changes.get("reason", before["reason"]), occurred_at=occurred)
                 await cur.execute(
-                    "UPDATE merits SET points=%s,reason=%s,occurred_at=%s WHERE merits_point_id=%s",
-                    (after["points"], after["reason"], after["occurred_at"], pid),
+                    """UPDATE merits SET points=%s,reason=%s,occurred_at=%s,version=version+1
+                    WHERE merits_point_id=%s AND version=%s""",
+                    (after["points"], after["reason"], after["occurred_at"], pid, version),
                 )
+                if cur.rowcount != 1:
+                    raise AppException(ErrorCode.OPTIMISTIC_LOCK_CONFLICT)
+                after["version"] = version + 1
         net, alert, level = await send_thresholds(conn, before["student_id"], before["year_id"])
         await log_change(
             conn, actor, pid, "DELETE" if delete else "UPDATE", before, None if delete else after, request=request

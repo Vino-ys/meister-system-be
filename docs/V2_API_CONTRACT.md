@@ -3968,13 +3968,16 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
 ### [PNT-04] 상벌점 내역 수정
 - **Method & Path**: `PATCH /api/v2/points/{point_id}`
 - **인가(RBAC)**: 부여 교사 본인 전용 (단, 부여 교사가 `is_deleted = TRUE`이거나 `teachers_id IS NULL`인 경우에 한해 `admin`으로 권한 이관)
+- 생성·조회 응답의 최신 `version`이 필요합니다. 충돌 시 409를 반환합니다. 발생일은 한국 시간 기준 오늘까지이며 점수는 같은 학년도에 활성화된 원 규정의 부호와 기본 배점 절댓값을 지켜야 합니다.
 - **Path Parameters**:
   - `point_id`: int (상벌점 내역 ID)
 - **Request Body JSON Schema**:
   ```json
   {
     "type": "object",
+    "required": ["version"],
     "properties": {
+      "version": { "type": "integer", "minimum": 1 },
       "points": { "type": "number" },
       "reason": { "type": "string" },
       "occurred_at": { "type": "string", "format": "date" }
@@ -3984,6 +3987,7 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
 - **Request Body Example**:
   ```json
   {
+    "version": 1,
     "points": 2.0,
     "reason": "사유 추가 확인에 따른 1점 추가 정정",
     "occurred_at": "2026-04-15"
@@ -3997,6 +4001,7 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
     "message": "상벌점 내역이 수정되었습니다.",
     "data": {
       "point_id": 88,
+      "version": 2,
       "points": 2.0,
       "updated_at": "2026-04-16T10:00:00+09:00"
     },
@@ -4011,6 +4016,7 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
   - `401 UNAUTHORIZED`: 미인증
   - `403 FORBIDDEN`: 지원하지 않는 역할 또는 관리자 이관 요건 미충족
   - `404 NOT_FOUND`: 다른 교사가 부여한 내역을 교사가 요청했거나 내역 부재
+  - `409 OPTIMISTIC_LOCK_CONFLICT`: 최신 버전을 조회한 후 다시 요청
   - `503 SERVICE_UNAVAILABLE`: 수정 실패
 
 ### [PNT-05] 상벌점 내역 삭제 (Soft Delete)

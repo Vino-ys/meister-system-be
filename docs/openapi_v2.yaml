@@ -4393,6 +4393,11 @@ components:
       title: PointPage
     PartCPointUpdate:
       properties:
+        version:
+          type: integer
+          maximum: 2147483647.0
+          minimum: 1.0
+          title: Version
         points:
           anyOf:
           - type: number
@@ -4411,9 +4416,14 @@ components:
           title: Occurred At
       additionalProperties: false
       type: object
+      required:
+      - version
       title: PointUpdate
     PartCPointView:
       properties:
+        version:
+          type: integer
+          title: Version
         point_id:
           type: integer
           title: Point Id
@@ -4463,6 +4473,7 @@ components:
       additionalProperties: false
       type: object
       required:
+      - version
       - point_id
       - student_id
       - rule_name

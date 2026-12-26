@@ -67,6 +67,7 @@ class PointCreate(StrictBaseModel):
 
 
 class PointUpdate(StrictBaseModel):
+    version: int = Field(strict=True, ge=1, le=2147483647)
     points: Points | SkipJsonSchema[None] = None
     reason: Text | SkipJsonSchema[None] = None
     occurred_at: date | SkipJsonSchema[None] = None
@@ -80,12 +81,13 @@ class PointUpdate(StrictBaseModel):
 
     @model_validator(mode="after")
     def nonempty(self):
-        if not self.model_fields_set:
+        if not self.model_fields_set - {"version"}:
             raise ValueError("수정할 필드를 지정하십시오.")
         return self
 
 
 class PointView(StrictBaseModel):
+    version: int
     point_id: int
     student_id: int
     rule_name: str | None

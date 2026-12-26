@@ -35,6 +35,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.security]
 
 @pytest_asyncio.fixture
 async def env(monkeypatch, tmp_path):
+    monkeypatch.setattr(points, "kst_today", lambda: date(2035, 3, 10))
     paths = [os.environ.get("PARTC_MYSQL_CONFIG"), os.environ.get("PARTC_REDIS_CONFIG")]
     if not all(paths):
         pytest.skip("Isolated Part C MySQL/Redis config required")
@@ -267,20 +268,35 @@ async def test_point_catalog_sign_grant_owner_and_admin_transfer(env):
     assert (await c.post("/api/v2/points", headers=h(3), json={**body, "points": -99})).status_code == 400
     r = await c.post("/api/v2/points", headers=h(3), json=body)
     assert r.status_code == 201, r.text
+    future = await c.post("/api/v2/points", headers=h(3), json={**body, "occurred_at": "2035-03-11"})
+    assert future.status_code == 400, future.text
     pid = r.json()["data"]["point_id"]
     assert r.json()["data"]["threshold_alert_triggered"]
     async with database() as conn, conn.cursor() as cur:
         await cur.execute("SELECT related_area FROM merits WHERE merits_point_id=%s", (pid,))
         assert (await cur.fetchone())[0] == "공동체"
     assert (await c.patch(f"/api/v2/points/{pid}", headers=h(3), json={"reason": None})).status_code == 400
-    foreign = await c.patch(f"/api/v2/points/{pid}", headers=h(2), json={"points": -11})
-    missing = await c.patch("/api/v2/points/2147483647", headers=h(2), json={"points": -11})
+    foreign = await c.patch(f"/api/v2/points/{pid}", headers=h(2), json={"points": -11, "version": 1})
+    missing = await c.patch("/api/v2/points/2147483647", headers=h(2), json={"points": -11, "version": 1})
     assert foreign.status_code == missing.status_code == 404
     assert foreign.json() == missing.json()
-    assert (await c.patch(f"/api/v2/points/{pid}", headers=h(4), json={"points": -11})).status_code == 403
-    r = await c.patch(f"/api/v2/points/{pid}", headers=h(3), json={"points": -11})
+    assert (await c.patch(f"/api/v2/points/{pid}", headers=h(4), json={"points": -11, "version": 1})).status_code == 403
+    url = f"/api/v2/points/{pid}"
+    assert (await c.patch(url, headers=h(3), json={"reason": "누락"})).status_code == 400
+    assert (await c.patch(url, headers=h(3), json={"version": 1, "occurred_at": "2035-03-11"})).status_code == 400
+    assert (await c.patch(url, headers=h(3), json={"version": 1, "points": -11})).status_code == 400
+    r = await c.patch(url, headers=h(3), json={"version": 1, "reason": "정정"})
+    assert r.json()["data"]["version"] == 2, r.text
+    stale = await c.patch(url, headers=h(3), json={"version": 1, "points": -9})
+    assert stale.status_code == 409, stale.text
+    updates = await asyncio.gather(
+        c.patch(url, headers=h(3), json={"version": 2, "reason": "정정 A"}),
+        c.patch(url, headers=h(3), json={"version": 2, "reason": "정정 B"}),
+    )
+    assert sorted(x.status_code for x in updates) == [200, 409]
+
     assert r.status_code == 200, r.text
-    r = await c.patch(f"/api/v2/points/{pid}", headers=h(3), json={"points": 11})
+    r = await c.patch(f"/api/v2/points/{pid}", headers=h(3), json={"points": 11, "version": 3})
     assert r.json()["code"] == "INVALID_POINT_SIGN", r.text
     r = await c.get("/api/v2/points", headers=h(0))
     assert r.status_code == 200 and r.json()["data"]["total"] == 1, r.text

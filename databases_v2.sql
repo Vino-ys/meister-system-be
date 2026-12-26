@@ -580,6 +580,7 @@ CREATE TABLE merits
   is_reflected    BOOL         NOT NULL DEFAULT TRUE,
   is_deleted      BOOL         NULL     DEFAULT FALSE COMMENT 'Soft Delete',
   deleted_at      DATETIME     NULL     COMMENT 'Soft Delete 시각 (UTC)',
+  version          INT NOT NULL DEFAULT 1,
   PRIMARY KEY (merits_point_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT '상/벌점 테이블';
 
