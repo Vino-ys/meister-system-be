@@ -2587,6 +2587,8 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
 - **Method & Path**: `GET /api/v2/students/{student_id}/certificate`
 - **인가(RBAC)**: 학생 본인, 교사, 관리자 (`can_print_evaluation == TRUE` 조건 필수)
 - **Query Parameters**: `type` ("yearly" | "graduation", 기본 "yearly")
+- 졸업 인증서는 실제 수여 번호와 수여 시점 점수 스냅샷을 반환한다. 연간 평가표에는 수여 번호와 수여일이 없어 `null`이다.
+- 생년월일은 현재 학생 스키마에 저장되지 않아 `null`로 반환한다. 생년월일 수집·검증 정책이 정해지면 확장한다.
 - **Response Body (`200 OK`)**:
   ```json
   {
