@@ -421,6 +421,9 @@ async def test_excel_preview_owner_once_duplicate_and_skip_errors(env):
     data = large_workbook.getvalue()
     assert len(data) > 2 * 1024 * 1024
     assert (await upload(c, h, data, who=3)).status_code == 403
+    for uid in (a[1].student_uid, "missing-uid"):
+        denied = await upload(c, h, workbook([[uid, "CERT-X", "활동", "기관", "2035-03-06", 1]]), who=3)
+        assert denied.status_code == 403 and uid not in denied.text
     r = await upload(c, h, data)
     assert r.status_code == 200, r.text
     p = r.json()["data"]

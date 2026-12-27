@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 
-from core.authorization import Actor
+from core.authorization import Actor, require_delegated_permission
 from routers.volunteer_guard import PlanGuardRoute
 from routers.volunteer_plans import Db, Redis
 from schemas.common import SrFormat
@@ -27,6 +27,7 @@ async def preview(
     file: Annotated[UploadFile, File()],
     source_type: Annotated[SourceType, Form()],
 ):
+    await require_delegated_permission("EXCEL_UPLOAD")(actor=actor)
     return SrFormat[ImportPreview].ok(
         data=await volunteer_imports.preview(database, actor, file, source_type, redis, request=request)
     )
@@ -40,4 +41,5 @@ async def confirm(
     conn: Db,
     redis: Redis,
 ):
+    await require_delegated_permission("EXCEL_UPLOAD")(actor=actor)
     return SrFormat[ImportResult].ok(data=await volunteer_imports.confirm(conn, actor, payload, redis, request=request))
