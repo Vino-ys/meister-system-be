@@ -18,23 +18,32 @@ async def net_demerit(conn, sid, year_id):
 async def send_thresholds(conn, sid, year_id):
     async with conn.cursor(cursor=DictCursor) as cur:
         await cur.execute(
-            """INSERT INTO merit_alert_thresholds
-            (year_id,threshold_points,alert_level,target_roles_json,message_template)
-            VALUES (%s,10,'WARNING',JSON_ARRAY('HOMEROOM'),'담당 학생의 벌점 단계를 확인해 주세요.'),
-                   (%s,20,'CRITICAL',JSON_ARRAY('HOMEROOM'),'담당 학생의 벌점 단계를 확인해 주세요.')
-            ON DUPLICATE KEY UPDATE threshold_id=threshold_id""",
-            (year_id, year_id),
+            """SELECT threshold_id,threshold_points,is_active FROM merit_alert_thresholds
+            WHERE year_id=%s AND threshold_points IN (10,20) ORDER BY threshold_points""",
+            (year_id,),
         )
+        rules = await cur.fetchall()
+        existing = {rule["threshold_points"] for rule in rules}
+        for value, severity in ((10, "WARNING"), (20, "CRITICAL")):
+            if value not in existing:
+                await cur.execute(
+                    """INSERT INTO merit_alert_thresholds
+                    (year_id,threshold_points,alert_level,target_roles_json,message_template)
+                    VALUES (%s,%s,%s,JSON_ARRAY('HOMEROOM'),'담당 학생의 벌점 단계를 확인해 주세요.')
+                    ON DUPLICATE KEY UPDATE threshold_id=threshold_id""",
+                    (year_id, value, severity),
+                )
+        if len(existing) < 2:
+            await cur.execute(
+                """SELECT threshold_id,threshold_points,is_active FROM merit_alert_thresholds
+                WHERE year_id=%s AND threshold_points IN (10,20) ORDER BY threshold_points FOR SHARE""",
+                (year_id,),
+            )
+            rules = await cur.fetchall()
     net = await net_demerit(conn, sid, year_id)
     level = None
     async with conn.cursor(cursor=DictCursor) as cur:
-        await cur.execute(
-            """SELECT threshold_id,threshold_points FROM merit_alert_thresholds
-            WHERE year_id=%s AND is_active=TRUE AND threshold_points IN (10,20)
-            AND threshold_points<=%s ORDER BY threshold_points""",
-            (year_id, net),
-        )
-        thresholds = await cur.fetchall()
+        thresholds = [rule for rule in rules if rule["is_active"] and rule["threshold_points"] <= net]
         if not thresholds:
             return net, False, None
         await cur.execute(

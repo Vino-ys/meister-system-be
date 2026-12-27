@@ -1,6 +1,8 @@
 """Part C 봉사 사전 계획서 HTTP/RBAC 계층."""
 
+from contextlib import aclosing
 from typing import Annotated, Any, Literal
+
 
 from fastapi import APIRouter, Depends, Form, Path, Query, Request
 
@@ -30,7 +32,19 @@ from services.volunteer_db import PlanDatabase, get_plan_database
 volunteer_plans_router = APIRouter(
     prefix="/volunteer/plans", tags=["Part C - Volunteer & Points"], route_class=PlanGuardRoute
 )
-Db = Annotated[Any, Depends(get_db)]
+
+
+async def guarded_db(request: Request):
+    conn = getattr(request.state, "volunteer_connection", None)
+    if conn is not None:
+        yield conn
+        return
+    dependency = request.app.dependency_overrides.get(get_db, get_db)
+    async with aclosing(dependency()) as stream:
+        yield await anext(stream)
+
+
+Db = Annotated[Any, Depends(guarded_db)]
 Redis = Annotated[StrictRedisWrapper, Depends(get_redis)]
 PlanId = Annotated[int, Path(ge=1, le=2147483647)]
 

@@ -1,6 +1,6 @@
 """입력 검증 및 multipart 파싱 전에 요청 예산과 스트리밍 크기를 검사합니다."""
 
-from contextlib import aclosing
+from contextlib import AsyncExitStack, aclosing
 
 from fastapi import Request
 from fastapi.routing import APIRoute
@@ -22,18 +22,24 @@ class PlanGuardRoute(APIRoute):
 
         async def guarded(request: Request):
             credentials = await _require_access_credentials(credentials=await http_bearer(request))
-            # get_db 수명과 독립된 짧은 인증 세션. 테스트에서는 표준 override를 존중합니다.
-            overrides = request.app.dependency_overrides
-            redis_dependency = overrides.get(get_redis, get_redis)
-            database_dependency = overrides.get(get_plan_database, get_plan_database)
-            async with aclosing(redis_dependency()) as stream:
-                redis = await anext(stream)
-                async with database_dependency()() as conn:
+            async with AsyncExitStack() as stack:
+                overrides = request.app.dependency_overrides
+                database_dependency = overrides.get(get_plan_database, get_plan_database)
+                conn = await stack.enter_async_context(database_dependency()())
+                async with aclosing(overrides.get(get_redis, get_redis)()) as stream:
+                    redis = await anext(stream)
                     actor = await get_current_user(request=request, credentials=credentials, conn=conn, redis=redis)
-                request.state.volunteer_actor = actor
-                await check_rate_limit(redis, f"rl:volunteer:requests:{actor.uuid}", limit=60, window_seconds=60)
-                if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-                    await check_rate_limit(redis, f"rl:volunteer:writes:{actor.uuid}", limit=20, window_seconds=60)
+                    request.state.volunteer_actor = actor
+                    await check_rate_limit(redis, f"rl:volunteer:requests:{actor.uuid}", limit=60, window_seconds=60)
+                    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+                        await check_rate_limit(redis, f"rl:volunteer:writes:{actor.uuid}", limit=20, window_seconds=60)
+                # 파일 처리와 요청 본문 수신 중에는 인증 연결을 반환합니다.
+                if self.body_field is None:
+                    request.state.volunteer_connection = conn
+                    return await dispatch(request)
+            return await dispatch(request)
+
+        async def dispatch(request: Request):
             length = request.headers.get("content-length")
             if length is not None:
                 try:

@@ -22,16 +22,6 @@ async def validate_record_budget(
     conn: Any, row: dict, *, exclude_id: int = 0, pending_daily_hours: Decimal = Decimal(0)
 ) -> None:
     limits = await read_limits(conn, row.get("year_id"))
-    validate_plan_hours(
-        start_date=row["activity_date"],
-        end_date=row["activity_date"],
-        hours=row["applied_hours"],
-        is_holiday=row["is_holiday"],
-        has_no_classes=row["has_no_classes"],
-        special_reason=row.get("special_reason"),
-        category=row["category"],
-        limits=limits,
-    )
     async with conn.cursor(cursor=DictCursor) as cur:
         await cur.execute(
             """SELECT COALESCE(SUM(CASE WHEN status = 'APPROVED'
@@ -42,19 +32,7 @@ async def validate_record_budget(
             (row["student_id"], row["activity_date"], exclude_id),
         )
         daily = Decimal(str((await cur.fetchone())["hours"]))
-        exceptional = (
-            row["activity_date"].weekday() >= 5
-            or row["is_holiday"]
-            or row["has_no_classes"]
-            or bool((row.get("special_reason") or "").strip())
-        )
-        cap = (
-            limits["holiday_daily_cap_hours"]
-            if row["activity_date"].weekday() >= 5 or row["is_holiday"]
-            else (limits["weekday_max_special_cap_hours"] if exceptional else limits["weekday_daily_cap_hours"])
-        )
-        if daily + pending_daily_hours + row["applied_hours"] > cap:
-            raise AppException(ErrorCode.VOLUNTEER_DAILY_LIMIT_EXCEEDED)
+        check_daily_limit(row, limits, daily, pending_daily_hours)
         if row["category"] == "ASSISTANT":
             await cur.execute(
                 """SELECT COALESCE(SUM(CASE WHEN status = 'APPROVED'
@@ -120,3 +98,29 @@ async def validate_reviewed_record_budget(
     }
     exclude_id = int(row.get("volunteer_id") or 0)
     await validate_record_budget(conn, reviewed, exclude_id=exclude_id, pending_daily_hours=pending_daily_hours)
+
+
+def check_daily_limit(row, limits, daily, pending_daily_hours):
+    validate_plan_hours(
+        start_date=row["activity_date"],
+        end_date=row["activity_date"],
+        hours=row["applied_hours"],
+        is_holiday=row["is_holiday"],
+        has_no_classes=row["has_no_classes"],
+        special_reason=row.get("special_reason"),
+        category=row["category"],
+        limits=limits,
+    )
+    exceptional = (
+        row["activity_date"].weekday() >= 5
+        or row["is_holiday"]
+        or row["has_no_classes"]
+        or bool((row.get("special_reason") or "").strip())
+    )
+    cap = (
+        limits["holiday_daily_cap_hours"]
+        if row["activity_date"].weekday() >= 5 or row["is_holiday"]
+        else (limits["weekday_max_special_cap_hours"] if exceptional else limits["weekday_daily_cap_hours"])
+    )
+    if daily + pending_daily_hours + row["applied_hours"] > cap:
+        raise AppException(ErrorCode.VOLUNTEER_DAILY_LIMIT_EXCEEDED)

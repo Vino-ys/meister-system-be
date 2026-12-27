@@ -174,8 +174,8 @@ async def insert_award(
                (student_id,year_id,semester,title,location_type,category,assistant_type,organization,
                 activity_date,applied_hours,approved_hours,is_holiday,has_no_classes,special_reason,
                 activity_content,source,status,is_counted_as_volunteer,is_disciplinary,
-                reviewer_id,reviewed_at,registered_by_uuid)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'APPROVED',%s,%s,%s,NOW(),%s)""",
+                reviewer_id,reviewed_at,registered_by_uuid,confirmation_number)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'APPROVED',%s,%s,%s,NOW(),%s,%s)""",
             (
                 row["student_id"],
                 row["year_id"],
@@ -197,6 +197,7 @@ async def insert_award(
                 disciplinary,
                 actor.teachers_id,
                 actor.uuid,
+                row.get("confirmation_number"),
             ),
         )
         record_id = int(cur.lastrowid)

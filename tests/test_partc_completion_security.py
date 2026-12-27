@@ -225,3 +225,59 @@ def test_completion_passes_the_selected_year_goal_to_calculator():
     hours = Decimal("84.5")
     assert completion(hours, Decimal("84.5"))
     assert not completion(hours, Decimal(85))
+
+
+def test_excel_only_two_workbook_loads_including_core(tmp_path, monkeypatch):
+    path = tmp_path / "import.xlsx"
+    make_book(path)
+    loads = []
+    original = openpyxl.load_workbook
+
+    def counted(*args, **kwargs):
+        loads.append(kwargs.get("data_only"))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(openpyxl, "load_workbook", counted)
+    assert parse_excel(path)[0] == 1
+    assert len(loads) == 2 and loads[-1] is False
+
+
+@pytest.mark.asyncio
+async def test_excel_timeout_removes_temporary_upload(monkeypatch, tmp_path):
+    import asyncio
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from services import volunteer_imports
+
+    path = tmp_path / "import.xlsx"
+    make_book(path)
+
+    @asynccontextmanager
+    async def database():
+        yield None
+
+    async def save(*args, **kwargs):
+        return {"file_path": str(path)}
+
+    async def delayed(*args):
+        await asyncio.sleep(1)
+
+    monkeypatch.setattr(volunteer_imports, "save_plan_attachment", save)
+    monkeypatch.setattr(volunteer_imports, "validate_file_path_under_root", lambda p: path)
+    monkeypatch.setattr(volunteer_imports, "DEFAULT_XLSX_PARSE_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(asyncio, "to_thread", delayed)
+    monkeypatch.setattr(volunteer_imports, "delete_upload_files_safely", _remove_test_uploads)
+    with pytest.raises(AppException) as failure:
+        await volunteer_imports.preview(
+            database, SimpleNamespace(role="admin"), SimpleNamespace(filename=path.name), "1365", None
+        )
+    assert failure.value.error_code == ErrorCode.FILE_TOO_LARGE
+    assert not path.exists()
+
+
+async def _remove_test_uploads(paths):
+    from pathlib import Path
+
+    for path in paths:
+        Path(path).unlink()

@@ -652,3 +652,25 @@ async def test_plan_record_and_notification_http_journey(env):
     notes = await call("GET", "/notifications", 0, 200)
     await call("PATCH", f"/notifications/{notes['items'][0]['notification_id']}/read", 0, 200)
     await call("PATCH", "/notifications/read-all", 0, 200)
+
+
+async def test_import_multiple_dates_keeps_daily_budget_and_confirmation_numbers(env):
+    database, _, _, a, c, h, _ = env
+    data = workbook(
+        [
+            [a[0].student_uid, f"BATCH-{i}", "활동", "기관", day, 1, False, False, None]
+            for i, day in enumerate(("2035-03-05", "2035-03-05", "2035-03-06"))
+        ]
+    )
+    preview = await upload(c, h, data)
+    token = preview.json()["data"]["preview_token"]
+    result = await c.post("/api/v2/volunteer/records/upload-excel/confirm", headers=h(2), json={"preview_token": token})
+    assert result.status_code == 200 and result.json()["data"]["applied_count"] == 3, result.text
+    async with database() as conn, conn.cursor() as cur:
+        await cur.execute(
+            """SELECT v.confirmation_number FROM volunteer_records v
+               JOIN volunteer_import_entries e ON e.volunteer_id=v.volunteer_id
+               WHERE v.student_id=%s ORDER BY v.confirmation_number""",
+            (a[0].student_id,),
+        )
+        assert [x[0] for x in await cur.fetchall()] == ["BATCH-0", "BATCH-1", "BATCH-2"]
