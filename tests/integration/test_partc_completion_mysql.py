@@ -286,6 +286,30 @@ async def test_point_catalog_sign_grant_owner_and_admin_transfer(env):
     assert foreign.json() == missing.json()
     assert (await c.patch(f"/api/v2/points/{pid}", headers=h(4), json={"points": -11, "version": 1})).status_code == 403
     url = f"/api/v2/points/{pid}"
+    async with database() as conn, conn.cursor() as cur:
+        for disable, restore, key in (
+            (
+                "UPDATE students SET retention_until='2000-01-01' WHERE student_id=%s",
+                "UPDATE students SET retention_until=NULL WHERE student_id=%s",
+                a[0].student_id,
+            ),
+            (
+                "UPDATE students SET is_deleted=TRUE WHERE student_id=%s",
+                "UPDATE students SET is_deleted=FALSE WHERE student_id=%s",
+                a[0].student_id,
+            ),
+            (
+                "UPDATE users SET is_deleted=TRUE WHERE uuid=%s",
+                "UPDATE users SET is_deleted=FALSE WHERE uuid=%s",
+                a[0].uuid,
+            ),
+        ):
+            await cur.execute(disable, (key,))
+            try:
+                denied = await c.patch(url, headers=h(3), json={"version": 1, "reason": "정정"})
+                assert denied.status_code == 404, denied.text
+            finally:
+                await cur.execute(restore, (key,))
     assert (await c.patch(url, headers=h(3), json={"reason": "누락"})).status_code == 400
     assert (await c.patch(url, headers=h(3), json={"version": 1, "occurred_at": "2035-03-11"})).status_code == 400
     assert (await c.patch(url, headers=h(3), json={"version": 1, "points": -11})).status_code == 400

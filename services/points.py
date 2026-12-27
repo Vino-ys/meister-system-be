@@ -214,6 +214,16 @@ async def mutate_point(conn, actor, pid, *, payload=None, delete=False, request=
             raise AppException(ErrorCode.INACTIVE_YEAR)
         await lock_actor(conn, actor)
         await lock_student_budget(conn, visible["student_id"])
+        async with conn.cursor(cursor=DictCursor) as cur:
+            await cur.execute(
+                """SELECT s.student_id FROM students s JOIN users u ON u.uuid=s.uuid
+                WHERE s.student_id=%s AND COALESCE(s.is_deleted,FALSE)=FALSE
+                AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR))
+                AND u.is_deleted=FALSE AND u.role=0 FOR SHARE""",
+                (visible["student_id"],),
+            )
+            if await cur.fetchone() is None:
+                raise AppException(ErrorCode.NOT_FOUND)
         # 관리자 이관 판단에 쓰는 부여 교사/계정의 삭제 상태를 잠금 아래 재검증합니다.
         async with conn.cursor(cursor=DictCursor) as cur:
             await cur.execute(
