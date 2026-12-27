@@ -100,7 +100,19 @@ async def threshold_panel(conn, actor, paging, *, level, grade=None, class_no=No
         raise AppException(ErrorCode.FORBIDDEN)
     async with plan_transaction(conn):
         ay = await academic_year(conn, year)
-        if actor.role == "admin":
+        delegated = False
+        assignment = await teacher_for_year(conn, actor, ay["year_id"])
+        if actor.role == "teacher":
+            async with conn.cursor(cursor=DictCursor) as cur:
+                await cur.execute(
+                    """SELECT t.teachers_id FROM teachers t JOIN users u ON u.uuid=t.uuid
+                    JOIN teacher_delegated_permissions dp ON dp.teacher_id=t.teachers_id
+                    WHERE t.teachers_id=%s AND t.uuid=%s AND COALESCE(t.is_deleted,FALSE)=FALSE
+                    AND u.is_deleted=FALSE AND u.role=1 AND dp.permission_code='DEMERIT_ALERT_RECEIVER' FOR SHARE""",
+                    (actor.teachers_id, actor.uuid),
+                )
+                delegated = await cur.fetchone() is not None
+        if actor.role == "admin" or delegated:
             scope = {"grade": grade, "class_no": class_no}
         else:
             scope = await class_scope(conn, actor, ay["year_id"], grade=grade, class_no=class_no, request=request)
@@ -118,8 +130,12 @@ async def threshold_panel(conn, actor, paging, *, level, grade=None, class_no=No
                 JOIN student_academic_records sar ON sar.student_id=s.student_id AND sar.year_id=m.year_id
                 WHERE m.year_id=%s AND COALESCE(m.is_deleted,FALSE)=FALSE AND m.is_reflected=TRUE
                   AND COALESCE(s.is_deleted,FALSE)=FALSE
-                  AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR)) AND u.is_deleted=FALSE
+                  AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR)) AND u.is_deleted=FALSE AND u.role=0
                   AND (%s IS NULL OR sar.grade=%s) AND (%s IS NULL OR sar.`class`=%s)
+                  AND (%s=FALSE OR (sar.grade=%s AND sar.`class`=%s) OR EXISTS(SELECT 1 FROM notifications n WHERE n.recipient_uuid=%s
+                    AND n.category='DEMERIT_ALERT' AND n.target_type='MERIT_THRESHOLD'
+                    AND n.target_id=CONCAT(s.student_id,':',m.year_id,':',
+                        (SELECT threshold_id FROM merit_alert_thresholds WHERE year_id=%s AND threshold_points=%s))))
                 GROUP BY s.student_id,s.name,sar.grade,sar.`class`,sar.number
                 HAVING demerit_points-merit_points>=%s
                 ORDER BY demerit_points-merit_points DESC,s.student_id LIMIT %s OFFSET %s""",
@@ -133,6 +149,12 @@ async def threshold_panel(conn, actor, paging, *, level, grade=None, class_no=No
                     scope["grade"],
                     scope["class_no"],
                     scope["class_no"],
+                    delegated,
+                    assignment.grade if delegated and assignment.position in HOMEROOM_POSITIONS else None,
+                    assignment.class_no if delegated and assignment.position in HOMEROOM_POSITIONS else None,
+                    actor.uuid,
+                    ay["year_id"],
+                    level,
                     level,
                     paging.size,
                     paging.offset,

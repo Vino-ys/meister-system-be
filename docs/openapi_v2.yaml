@@ -18671,6 +18671,7 @@ paths:
       tags:
       - Part C - Volunteer & Points
       summary: Thresholds
+      description: 정담임/부담임은 본인 학급, 관리자는 전체 또는 grade/class_no 조건에 맞는 학급, DEMERIT_ALERT_RECEIVER 위임 교사는 해당 단계에 본인이 알림을 받은 학생을 조회합니다.
       security:
       - BearerAuth: []
       parameters:

@@ -313,8 +313,16 @@ async def test_point_catalog_sign_grant_owner_and_admin_transfer(env):
     r = await c.get("/api/v2/points/notifications/threshold?level=10", headers=h(2))
     assert r.status_code == 200, r.text
     assert r.json()["data"][0]["student_id"] == a[0].student_id and r.json()["data"][0]["homeroom_notified"]
-    assert (await c.get("/api/v2/points/notifications/threshold", headers=h(4))).status_code == 200
-    assert (await c.get("/api/v2/points/notifications/threshold", headers=h(5))).status_code == 403
+    panel = "/api/v2/points/notifications/threshold"
+    admin_panel = await c.get(panel, headers=h(4))
+    assert admin_panel.status_code == 200, admin_panel.text
+    assert [row["student_id"] for row in admin_panel.json()["data"]] == [a[0].student_id]
+    filtered = await c.get(panel + "?grade=2&class_no=2", headers=h(4))
+    assert filtered.status_code == 200 and filtered.json()["data"] == [], filtered.text
+    received = await c.get(panel, headers=h(5))
+    assert received.status_code == 200, received.text
+    assert [row["student_id"] for row in received.json()["data"]] == [a[0].student_id]
+    assert (await c.get(panel + "?class_no=2", headers=h(5))).json()["data"] == []
     delegated = await c.get("/api/v2/notifications", headers=h(5))
     assert delegated.status_code == 200, delegated.text
     assert any(item["target_type"] == "MERIT_THRESHOLD" for item in delegated.json()["data"]["items"])
@@ -325,6 +333,7 @@ async def test_point_catalog_sign_grant_owner_and_admin_transfer(env):
     note_id = notes.json()["data"]["items"][0]["notification_id"]
     async with database() as conn, conn.cursor() as cur:
         await cur.execute("DELETE FROM teacher_delegated_permissions WHERE teacher_id=%s", (a[5].teachers_id,))
+    assert (await c.get(panel, headers=h(5))).status_code == 403
     revoked = await c.get("/api/v2/notifications?category=DEMERIT_ALERT", headers=h(5))
     assert revoked.json()["data"] == {"total": 0, "items": []}
     assert (await c.patch(f"/api/v2/notifications/{note_id}/read", headers=h(5))).status_code == 404

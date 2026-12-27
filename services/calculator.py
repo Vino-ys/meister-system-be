@@ -19,6 +19,7 @@ from typing import Any
 from core.audit import record_audit_log
 from core.database import safe_close_connection
 from core.exceptions import AppException, ErrorCode
+from schemas.volunteer_statistics import GRADUATION_HOURS
 from services.promotion_roster import freeze_promotion_source
 
 try:
@@ -1037,11 +1038,11 @@ def calculate_cumulative_certification(
     thresholds_by_area: dict[Any, dict[str, Any]] | None = None,
     policy: dict[str, Any] | None = None,
     item_groups: dict[int, dict[str, Any]] | None = None,
-    required_volunteer_hours: Any = "85.0",
+    required_volunteer_hours: Any = GRADUATION_HOURS,
     strict_thresholds: bool = False,
 ) -> dict[str, Any]:
     """
-    3년 누적 졸업 인증 판정 (5대 영역 기준 + 3년 누적 봉사 85시간 + 순벌점 기준).
+    3년 누적 졸업 인증 판정 (5대 영역 기준 + 3년 누적 봉사 기준 시간 + 순벌점 기준).
 
     - 기준 학년도 `certification_areas` + `area_grade_thresholds.grade = 0` 공통 급간을 우선 적용합니다.
     - 학년도별 상이한 `area_id`/`item_id`/`group_id`는 `area_name`/`canonical_item_key`/`item_name`/`group_name`으로 정규화해 합산합니다.
@@ -1070,7 +1071,7 @@ def calculate_cumulative_certification(
             continue
         cumulative_hours += to_decimal(vol.get("approved_hours"), "0")
 
-    required_hours_d = to_decimal(required_volunteer_hours, "85.0")
+    required_hours_d = to_decimal(required_volunteer_hours, GRADUATION_HOURS)
     volunteer_ok = cumulative_hours >= required_hours_d
     # DATA-01: 총벌점(activeDemerits)이 아닌 순벌점(netDemerits = max(0, 벌점 - 상점)) 기준으로 졸업 인증 판정
     demerit_ok = to_decimal(cert_result.get("netDemerits"), "0") <= _ZERO

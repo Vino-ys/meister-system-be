@@ -4326,7 +4326,7 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
 
 ### [PNT-07] 벌점 10점/20점 단계 알림 패널 조회
 - **Method & Path**: `GET /api/v2/points/notifications/threshold`
-- **인가(RBAC)**: 담당 정담임/부담임(본인 학급 격리) 및 관리자(`admin`, 전체 학급 또는 `grade`/`class_no` 필터) (`일반교사` 불가)
+- **인가(RBAC)**: 정담임/부담임은 본인 학급, 관리자는 전체 또는 grade/class_no 조건에 맞는 학급, DEMERIT_ALERT_RECEIVER 위임 교사는 해당 단계에 본인이 알림을 받은 학생을 조회합니다. 위임 없는 일반교사는 조회할 수 없습니다.
 - **Query Parameters**:
   - `level`: int (`10` | `20`)
   - `grade`: int, `class_no`: int
@@ -4357,7 +4357,7 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
   ```
 - **Error Responses**:
   - `401 UNAUTHORIZED`: 인증 헤더 누락 또는 만료된 액세스 토큰
-  - `403 FORBIDDEN` / `403 FORBIDDEN_CLASS_ACCESS`: 담당 정담임/부담임 전용 권한 필요 또는 타 학급 접근 차단
+  - `403 FORBIDDEN` / `403 FORBIDDEN_CLASS_ACCESS`: 패널 조회 권한 없음 또는 타 학급 접근 차단
   - `503 SERVICE_UNAVAILABLE`: Redis/DB 일시적 장애 또는 Fail-Closed 차단
 
 ---
@@ -6261,7 +6261,7 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
 - **PNT-01/A/B/C**: 카탈로그 code/name은 DB rule_code/title, description은 신규 TEXT 컬럼이다. 규칙 points는 MERIT 양수/DEMERIT 음수이며 0/NaN/무한대/소수 둘째 자리 초과를 거부한다. 활성/비활성 목록은 year(기본 ACTIVE), type, is_active 필터를 지원하고 한 응답 최대1000개다. PUT은 필드 부분 갱신을 허용하며 null은 description과 related_area에만 허용한다. DELETE는 비활성화다. 기부여 내역은 규칙 개정에 소급 변경되지 않는다.
 - **PNT-01**: 규정 생성·수정·조회에서 `related_area`를 지원한다. 수정에서 생략하면 기존 값을 유지하며 null은 연결을 해제한다. 변경은 이미 부여된 상벌점의 영역을 바꾸지 않는다.
 - **PNT-02~05**: 신규 점수/부여 교사/연도는 서버가 결정한다. `related_area`를 보낼 경우 선택한 마스터의 값과 동일해야 한다. DB points는 양의 magnitude와 type +/-로 저장하고 API는 signed points와 MERIT/DEMERIT를 반환한다. 신규 응답은 `point_id`와 호환 `merits_point_id`를 함께 제공한다. 목록/변경 DTO는 `PointView` 기준이다. PATCH는 부호 변경 없이 points/reason/occurred_at 부분 수정만 허용하고 null/빈 변경을 거부한다. 신규는 ACTIVE, 수정/삭제는 ACTIVE/GRACE_PERIOD만 허용한다. 날짜는 해당 학년도 3/1~다음해2월 말 안이어야 한다. 부여자는 코어 인가를 잠금 아래 재검증한다. 생성/수정/삭제와 `merits_log`/감사/알림은 같은 트랜잭션이다.
-- **PNT-07/10·20점 알림**: 순벌점은 calculator의 `calculate_merit_totals` Decimal 원액을 사용한다. 표시 반올림은 임계 판정에 쓰지 않는다. 당해 연도 학생 행 잠금 아래 기본 정담임/부담임+DEMERIT_ALERT_RECEIVER 교사에게 수신자별 한 번 발송한다. 관리자는 수신하지 않는다. 삭제/감액 후 재상승해도 같은 단계는 재발송하지 않는다. 신규 학년도에 기본10/20 임계 행을 최초 쓰기 때 초기화하며 기존 비활성 설정은 보존한다. 위임 수신은 알림 센터 접근을 제공하며 임계 패널 조회 권한과 별개다. 패널은 담임 전용이며 level10/20, year/grade/class_no 및 제한된 page/size를 지원한다.
+- **PNT-07/10·20점 알림**: 순벌점은 calculator의 `calculate_merit_totals` Decimal 원액을 사용한다. 표시 반올림은 임계 판정에 쓰지 않는다. 당해 연도 학생 행 잠금 아래 기본 정담임/부담임+DEMERIT_ALERT_RECEIVER 교사에게 수신자별 한 번 발송한다. 관리자는 수신하지 않는다. 삭제/감액 후 재상승해도 같은 단계는 재발송하지 않는다. 신규 학년도에 기본10/20 임계 행을 최초 쓰기 때 초기화하며 기존 비활성 설정은 보존한다. 관리자는 전체 학급을 조회하고 위임 교사는 담당 학급 외에 본인이 받은 해당 단계 알림의 학생만 조회한다. 패널은 level10/20, year/grade/class_no 및 제한된 page/size를 지원한다.
 - 모든 신규 경로는 JWT 선검증·실시간 Actor·일반60회/분 및 쓰기20회/분(POST/PUT/PATCH/DELETE) 공통 예산, Strict DTO, SrFormat 8필드, PII 없는 감사 로그를 적용한다. Decimal 연산과 JSON 숫자 표시는 분리한다.
 
 ### Excel 표준 교환 템플릿
