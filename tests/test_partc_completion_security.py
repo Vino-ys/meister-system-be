@@ -281,3 +281,19 @@ async def _remove_test_uploads(paths):
 
     for path in paths:
         Path(path).unlink()
+
+
+@pytest.mark.parametrize("invalid_xml", [b"<!DOCTYPE worksheet><worksheet/>", b"<worksheet>"])
+def test_excel_rejects_dtd_and_malformed_worksheet(tmp_path, invalid_xml):
+    from zipfile import ZipFile
+
+    path = tmp_path / "worksheet.xlsx"
+    make_book(path)
+    with ZipFile(path) as archive:
+        entries = [(entry, archive.read(entry)) for entry in archive.infolist()]
+    with ZipFile(path, "w") as archive:
+        for entry, data in entries:
+            archive.writestr(entry, invalid_xml if entry.filename == "xl/worksheets/sheet1.xml" else data)
+    with pytest.raises(AppException) as rejected:
+        parse_excel(path)
+    assert rejected.value.error_code == ErrorCode.INVALID_FILE_TYPE
