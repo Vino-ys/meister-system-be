@@ -1397,7 +1397,22 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
 
 
 ### [YRC-06] 영역 정보 수정
-- 호환 입력: `weight`와 OpenAPI의 `ratio`는 같은 백분율이며 함께 보내면 값이 같아야 합니다. `max_score`도 지원합니다. 비율·만점 변경은 같은 학년의 5영역 합계 100%·900점을 유지해야 합니다. 설명은 `0005_area_description` 마이그레이션으로 저장하며 기준 복제에도 보존됩니다.
+- 호환 입력: `weight`와 OpenAPI의 `ratio`는 같은 백분율이며 함께 보내면 값이 같아야 합니다. `max_score`도 지원합니다. 공식 5개 영역 구성(`len(areas) == 5`)에서는 비율·만점 합계 100%·900점 불변식을 유지하며, 영역 추가/삭제 중인 초안 학년도(`len(areas) != 5`)에서는 개별 수정을 허용합니다. 설명은 `0005_area_description` 마이그레이션으로 저장하며 기준 복제에도 보존됩니다.
+
+### [YRC-06-A] 평가 영역 생성
+- **Method & Path**: `POST /api/v2/years/{year}/criteria/areas`
+- **인가(RBAC)**: 관리자 전용 (`role == "admin"`)
+- **Path Parameters**: `year` (int, `1000..9998`)
+- **Request Body (`AreaCreate`)**: `name` (`1..60`, 필수), `max_score` (`> 0`, `<= 999.99`, 필수), `grade` (`0..3`, 기본 `0`), `weight`/`ratio` (`0..100`, 기본 `0`, 동시 전달 시 일치 필수), `display_order` (`0..99`, 선택), `description` (선택)
+- **Response Body (`201 Created`, `SrFormat[AreaUpdateView]`)**
+- **Error Responses**: `400 INACTIVE_YEAR` (`CLOSED` 학년도), `409 CONFLICT` (동일 `(year_id, grade, name)` 중복), `403 FORBIDDEN`
+
+### [YRC-06-B] 미사용 평가 영역 삭제
+- **Method & Path**: `DELETE /api/v2/criteria/areas/{area_id}`
+- **인가(RBAC)**: 관리자 전용 (`role == "admin"`)
+- **Path Parameters**: `area_id` (int)
+- **삭제 규칙**: `CLOSED` 학년도(`400 INACTIVE_YEAR`), 하위 항목 연동 비삭제 `submissions` 또는 `merits.related_area` 참조(`409 CONFLICT`)가 없으면 `scoring_rules` → `evaluation_items` → `area_grade_thresholds` → `certification_areas` 순으로 원자 삭제하고 `DELETE_CERTIFICATION_AREA` 감사로그를 기록합니다.
+- **Response Body (`200 OK`, `SrFormat[AreaDeleteView]`)**: `{ area_id, year, name, deleted: true }`
 - **Method & Path**: `PATCH /api/v2/criteria/areas/{area_id}`
 - **인가(RBAC)**: 관리자 전용
 - **Path Parameters**:
@@ -2826,10 +2841,12 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
 ---
 
 
-### [TCH-02] 담당 학급 학생 목록 조회 (학급 격리 강제)
+### [TCH-02] 담당 학급 및 전체 학생 목록 조회
 - **Method & Path**: `GET /api/v2/teachers/students`
-- **인가(RBAC)**: 교사 (일반 담임/부담임은 본인 학급만 강제 조회)
+- **인가(RBAC)**: 교사 및 관리자 (`teacher`, `admin`)
 - **Query Parameters**:
+  - `scope`: string (선택, `"mine"` 기본 | `"all"`). `"mine"`은 담임/부담임 본인 학급 격리 강제, `"all"` 또는 `admin`은 활성 학년도 전체 학생 조회
+  - `grade`: int (선택, `1..3`), `class_no`: int (선택)
   - `cert_status`: string (선택, `"달성"` | `"미달성"`)
   - `search`: string (선택)
   - `page`: int (기본 1), `size`: int (기본 20)
@@ -3158,8 +3175,9 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
 
 ### [VOL-02] 사전 계획서 목록 조회
 - **Method & Path**: `GET /api/v2/volunteer/plans`
-- **인가(RBAC)**: 학생 본인, 담당 교사, 관리자
+- **인가(RBAC)**: 학생 본인, 교사(`scope`), 관리자
 - **Query Parameters**:
+  - `scope`: string (선택, `"mine"` 기본 | `"all"`). `"mine"`은 담임 학급 격리, `"all"`은 전체 교사/관리자 전교생 조회(학생 요청 시 `403 FORBIDDEN`)
   - `student_id`: int (선택, 학생은 본인 ID 강제 바인딩)
   - `status`: string (선택, `"SUBMITTED"` | `"APPROVED"` | `"REJECTED"`)
   - `year`: int (선택)
@@ -3371,7 +3389,7 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
 `POST /api/v2/volunteer/records` — 학생, multipart DTO `PartCRecordCreate`, 201 `SrFormat[RecordView]`.
 
 ### [VOL-08] 실적 목록
-`GET /api/v2/volunteer/records` — 학생/담임·부담임/관리자, 200 `SrFormat[RecordList]`.
+`GET /api/v2/volunteer/records` — 학생/교사(`scope="mine"|"all"`, 학생 `scope="all"`은 `403`)/관리자, 200 `SrFormat[RecordList]`.
 
 ### [VOL-09] 실적 상세
 `GET /api/v2/volunteer/records/{record_id}` — 소유권/학급 인가, 200 `SrFormat[RecordView]`.
@@ -4102,7 +4120,7 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
 
 ### [PNT-02] 학교 생활규정 연동 상벌점 부여
 - **Method & Path**: `POST /api/v2/points`
-- **인가(RBAC)**: 교사 전용 (`role == "teacher"`, 관리자 `admin` 부여 불가 — 시도 시 `403 FORBIDDEN`)
+- **인가(RBAC)**: 교사 전체(교과/비담임·타학급 포함) 및 관리자 (`role in ("teacher", "admin")`). 관리자 부여 건은 `teachers_id = NULL`로 기록됩니다. (수정/삭제는 기존 소유자 규칙 유지: 부여 교사 본인, 또는 관리자 부여 건/삭제 교사 건에 한해 관리자)
 - **Request Body Example**:
   ```json
   {
@@ -4143,7 +4161,7 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
 
 ### [PNT-02-A] 다중 학생 상벌점 일괄 부여 (BE-4a)
 - **Method & Path**: `POST /api/v2/points/batch`
-- **인가(RBAC)**: 교사 전용 (`role == "teacher"`, 관리자 `admin` 부여 불가 — 시도 시 `403 FORBIDDEN`)
+- **인가(RBAC)**: 교사 전체(교과/비담임·타학급 포함) 및 관리자 (`role in ("teacher", "admin")`). 관리자 부여 건은 `teachers_id = NULL`로 기록됩니다.
 - **트랜잭션 정책**: 중복 없는 `student_ids`(1~100명)를 정렬하여 `FOR UPDATE` 잠금 후 단일 원자 트랜잭션으로 상벌점/로그/감사/임계치 알림을 일괄 반영합니다. 한 명이라도 검증 실패 시 전체 롤백됩니다.
 - **Request Body Example**:
   ```json
@@ -4184,6 +4202,8 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
 - **인가(RBAC)**: 학생 본인, 담당 정담임/부담임(학급 격리 강제), 일반교사(본인이 부여한 내역), 관리자(`admin`)
 - **Query Parameters**:
   - `student_id`: int (선택)
+  - `grade`: int (선택, `1..3` — 학생 요청 시 무시)
+  - `class_no`: int (선택, `1..99` — 학생 요청 시 무시)
   - `type`: string (선택, `"MERIT"`, `"DEMERIT"`)
   - `year`: int (선택)
   - `page`: int (기본 1), `size`: int (기본 20)
@@ -4306,7 +4326,7 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
 
 ### [PNT-07] 벌점 10점/20점 단계 알림 패널 조회
 - **Method & Path**: `GET /api/v2/points/notifications/threshold`
-- **인가(RBAC)**: 담당 정담임/부담임 전용 (본인 학급 격리, `admin` 및 `일반교사` 불가)
+- **인가(RBAC)**: 담당 정담임/부담임(본인 학급 격리) 및 관리자(`admin`, 전체 학급 또는 `grade`/`class_no` 필터) (`일반교사` 불가)
 - **Query Parameters**:
   - `level`: int (`10` | `20`)
   - `grade`: int, `class_no`: int
@@ -5051,6 +5071,24 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
   - `403 FORBIDDEN`: 관리자 권한 부재
   - `503 SERVICE_UNAVAILABLE`: 데이터베이스 장애
 
+### [USER-01-A] 학생 단건 계정 사전 등록
+- **Method & Path**: `POST /api/v2/admin/users/students`
+- **인가(RBAC)**: 관리자 전용 (`role == "admin"`)
+- **Request Body (`StudentCreate`)**: `name`, `student_uid`, `grade (1..3)`, `class_no (1..127)`, `number (1..127)`, `target_year` (필수); `department`, `email`, `id`, `admission_year`, `initial_password` (선택).
+- **동작 규칙**:
+  - `email`/`id` 미입력 시 고유 placeholder(`pending-{uid}@pending.local`, `pre_{uid}`)를 생성하며, 동명이인 `(1)` 접미사는 자동 제거합니다.
+  - 실제 이메일이 있는 경우 `initial_password` 미입력 시 CSPRNG 12자 초기 비밀번호를 자동 발급하여 bcrypt 해시(`must_change_password=TRUE`) 저장하고 응답 `CreatedStudent.initial_password`에 **1회만 평문 반환**합니다(감사로그 미기록). 명시적으로 입력한 경우 `initial_password: null`을 반환하며, `@pending.local` 계정은 `INVITE_ONLY_MARKER`로 저장되어 추후 `/signup` 이메일 인증으로 활성화합니다.
+- **Response Body (`201 Created`, `SrFormat[CreatedStudent]`)**: `user_uuid`, `student_id`, `student_uid`, `id`, `email`, `name`, `target_year`, `grade`, `class_no`, `number`, `must_change_password`, `created_at`, `initial_password` (nullable)
+
+### [USER-01-B] 교원 단건 계정 등록
+- **Method & Path**: `POST /api/v2/admin/users/teachers`
+- **인가(RBAC)**: 관리자 전용 (`role == "admin"`)
+- **Request Body (`TeacherCreate`)**: `name`, `email` (필수); `id`, `position ("정담임"|"부담임"|"일반교사")`, `grade`, `class_no`, `year`, `initial_password` (선택).
+- **동작 규칙**:
+  - `id` 미입력 시 이메일 기반 고유 ID를 생성하고, 직책 지정 시 `teacher_yearly_assignments`를 반영(정/부담임 기존 활성 교사 자동 교체)합니다.
+  - `initial_password` 미입력 시 CSPRNG 12자 초기 비밀번호를 자동 발급하여 bcrypt 해시(`must_change_password=TRUE`) 저장하고 응답 `CreatedTeacher.initial_password`에 **1회만 평문 반환**합니다(감사로그 미기록). 명시 입력 시 `initial_password: null`을 반환합니다.
+- **Response Body (`201 Created`, `SrFormat[CreatedTeacher]`)**: `user_uuid`, `teacher_id`, `id`, `email`, `name`, `position`, `grade`, `class_no`, `year`, `must_change_password`, `created_at`, `initial_password` (nullable)
+
 ### [USER-02] 학생 명단 Excel 일괄 등록
 - **Method & Path**: `POST /api/v2/admin/users/batch/students`
 - **인가(RBAC)**: 관리자 전용
@@ -5058,7 +5096,8 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
 - **Form Parameters**:
   - `file`: binary (.xlsx, 학생 명단)
   - `target_year`: int (e.g. 2026)
-  - **포트폴리오 양식 안내**: `학생개인번호`를 `student_uid`로 인식하며(`max_cols=18`), `id`/`email` 열이 없는 순수 포트폴리오 명렬 양식 업로드 시 `400 VALIDATION_ERROR`(`"포트폴리오 명렬 양식에는 아이디·이메일 열이 없어 진급/명렬 배정 메뉴에서 업로드해 주세요."`)를 반환합니다. `id`/`email`이 포함된 확장 양식은 미사용 개인정보 열을 폐기하면서 정상 처리합니다.
+  - **이메일 우선 & 15열 NEIS 포트폴리오 업로드 지원**: 기존 7열 양식과 하위호환되며, `AccountRow.id`는 선택 필드(미입력 시 이메일 기반 고유 ID 자동 생성)입니다. `아이디`/`이메일` 열이 없는 15열 포트폴리오 양식(`학생개인번호`, `학년`, `반`, `번호`, `이름` 포함)도 직접 업로드할 수 있습니다(`max_cols=18`). 미사용 개인정보 열은 즉시 폐기하고(수식/오류셀 검증은 전체 셀 수행), 이름의 동명이인 `(1)` 접미사 제거 후 `pre_*` ID 및 `pending-*@pending.local` 이메일(`INVITE_ONLY_MARKER`)로 사전 등록합니다.
+  - **초기 비밀번호 자동 발급 (`issued_credentials`)**: 실제 이메일(비 `@pending.local`)로 신규 생성된 계정마다 12자 초기 비밀번호를 자동 발급(`must_change_password=TRUE`)하여 응답 `StudentsImported.issued_credentials` (`list[IssuedCredential]`: `{ email, name, initial_password, id?, student_uid? }`)로 **1회만 평문 반환**합니다(감사로그 미기록). 포트폴리오 `@pending.local` 계정은 `INVITE_ONLY_MARKER` 유지 및 `issued_credentials: []`.
 - **Response Body (`200 OK`)**:
   ```json
   {
@@ -5069,7 +5108,8 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
       "total_rows": 80,
       "created_count": 80,
       "failed_count": 0,
-      "academic_records_created": 80
+      "academic_records_created": 80,
+      "issued_credentials": []
     },
     "metadata": null,
     "status_code": 200,
@@ -5088,7 +5128,8 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
 - **인가(RBAC)**: 관리자 전용
 - **Request Headers**: `Content-Type: multipart/form-data`
 - **Form Parameters**:
-  - `file`: binary (.xlsx, 교원 명단)
+  - `file`: binary (.xlsx, 교원 명단 — `id` 선택, 이메일 기반 고유 ID 자동 생성)
+- **초기 비밀번호 자동 발급 (`issued_credentials`)**: 신규 생성된 교원 계정마다 12자 초기 비밀번호를 자동 발급(`must_change_password=TRUE`)하여 응답 `Imported.issued_credentials` (`list[IssuedCredential]`: `{ email, name, initial_password, id?, student_uid? }`)로 **1회만 평문 반환**합니다(감사로그 미기록).
 - **Response Body (`200 OK`)**:
   ```json
   {
@@ -5098,7 +5139,8 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
     "data": {
       "total_rows": 25,
       "created_count": 25,
-      "failed_count": 0
+      "failed_count": 0,
+      "issued_credentials": []
     },
     "metadata": null,
     "status_code": 200,
