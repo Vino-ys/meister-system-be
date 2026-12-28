@@ -35,6 +35,13 @@ from core.config import get_settings
 from core.database import acquire_db, get_db, get_redis, restore_autocommit_or_close, rollback_or_close
 from core.email import mask_email, send_otp_email, validate_email_format
 from core.exceptions import AppException, ErrorCode, RedisUnavailableError
+from core.name_utils import (
+    PLACEHOLDER_EMAIL_DOMAIN,
+    derive_login_id_from_email,
+    is_placeholder_email,
+    is_placeholder_login_id,
+    strip_homonym_suffix,
+)
 from core.security import (
     TokenPurpose,
     blacklist_token,
@@ -610,7 +617,7 @@ async def send_otp(
     email_change_actor: Actor | None = None
     inv_code = (req.invitation_code or "").strip().upper() if req.purpose == "register" else ""
     admin_code = (req.admin_registration_code or "").strip() if req.purpose == "register" else ""
-    req_name = (req.name or "").strip() if req.purpose == "register" else ""
+    req_name = strip_homonym_suffix(req.name) if req.purpose == "register" and req.name else ""
     has_student_fields = req.purpose == "register" and (
         req.student_number is not None
         or (req.grade is not None and req.class_no is not None and req.number is not None)
@@ -694,22 +701,29 @@ async def send_otp(
                 async with conn.cursor(**_cursor_kwargs()) as cur:
                     await cur.execute(
                         """
-                        SELECT s.student_id, s.uuid, s.name,
+                        SELECT s.student_id, s.uuid, s.name, s.email,
                                u.password AS user_password, u.is_deleted AS user_deleted
                         FROM students s
                         JOIN student_academic_records sar ON s.student_id = sar.student_id
                         JOIN academic_years ay ON ay.year_id = sar.year_id
                         LEFT JOIN users u ON u.uuid = s.uuid
                         WHERE ay.status = 'ACTIVE'
-                          AND LOWER(s.email) = %s
+                          AND (LOWER(s.email) = %s OR LOWER(s.email) LIKE %s)
                           AND sar.grade = %s AND sar.class = %s AND sar.number = %s
                           AND COALESCE(s.is_deleted, 0) = 0
-                          AND (%s = '' OR s.name = %s)
+                          AND (%s = '' OR REGEXP_REPLACE(s.name, '[[:space:]]*\\([0-9]+\\)$', '') = %s)
                         LIMIT 1
                         """,
-                        (email, req.grade, req.class_no, req.number, req_name, req_name),
+                        (email, f"%{PLACEHOLDER_EMAIL_DOMAIN}", req.grade, req.class_no, req.number, req_name, req_name),
                     )
                     s_row = await cur.fetchone()
+                    if s_row and is_placeholder_email(s_row.get("email")):
+                        await cur.execute(
+                            "SELECT uuid FROM users WHERE LOWER(email) = %s AND uuid <> %s LIMIT 1",
+                            (email, s_row["uuid"] or ""),
+                        )
+                        if await cur.fetchone():
+                            raise AppException(ErrorCode.DUPLICATE_LOGIN_ID, "이미 사용 중인 이메일 주소입니다.")
                 if not s_row:
                     raise AppException(ErrorCode.NOT_FOUND, "사전 등록된 학생 명단과 일치하는 정보를 찾을 수 없습니다.")
                 if s_row["uuid"] is not None and (
@@ -727,7 +741,7 @@ async def send_otp(
                         LEFT JOIN users u ON u.uuid = t.uuid
                         WHERE LOWER(t.email) = %s
                           AND COALESCE(t.is_deleted, 0) = 0
-                          AND (%s = '' OR t.name = %s)
+                          AND (%s = '' OR REGEXP_REPLACE(t.name, '[[:space:]]*\\([0-9]+\\)$', '') = %s)
                         LIMIT 1
                         """,
                         (email, req_name, req_name),
@@ -979,6 +993,20 @@ async def forgot_password(
     ).model_dump()
 
 
+async def _resolve_unique_login_id(cur: Any, base_id: str, *, exclude_uuid: str | None = None) -> str:
+    candidate = base_id[:50]
+    for attempt in range(6):
+        if exclude_uuid is not None:
+            await cur.execute("SELECT uuid FROM users WHERE id = %s AND uuid <> %s LIMIT 1", (candidate, exclude_uuid))
+        else:
+            await cur.execute("SELECT uuid FROM users WHERE id = %s LIMIT 1", (candidate,))
+        if not await cur.fetchone():
+            return candidate
+        suffix = f"_{secrets.token_hex(2)}"
+        candidate = f"{base_id[: 50 - len(suffix)]}{suffix}"
+    raise AppException(ErrorCode.DUPLICATE_LOGIN_ID, "사용 가능한 로그인 아이디를 생성할 수 없습니다.")
+
+
 @auth_router.post("/register", status_code=status.HTTP_201_CREATED)
 async def register_with_invitation(
     req: RegisterRequest,
@@ -990,10 +1018,13 @@ async def register_with_invitation(
     client_ip = get_client_ip(request)
     await check_rate_limit(redis, f"rate_limit:register:{client_ip}", limit=10, window_seconds=60)
 
-    ensure_password_complexity(req.password, username=req.id, email=req.email)
     email = req.email.strip().lower()
     if not validate_email_format(email):
         raise AppException(ErrorCode.VALIDATION_ERROR, "올바른 이메일 형식이 아닙니다.")
+
+    provided_id = req.id.strip() if req.id else None
+    derived_id = derive_login_id_from_email(email)
+    ensure_password_complexity(req.password, username=provided_id or derived_id, email=email)
 
     terms_version = req.terms_version.strip()
     privacy_version = req.privacy_version.strip()
@@ -1010,8 +1041,10 @@ async def register_with_invitation(
     if not await redis.get(reg_token_key):
         raise AppException(ErrorCode.UNAUTHORIZED, "유효하지 않거나 이미 사용된 가입 인증 토큰입니다.")
 
-    login_id = req.id.strip()
-    clean_name = req.name.strip()
+    login_id = provided_id or derived_id
+    clean_name = strip_homonym_suffix(req.name)
+    if not clean_name:
+        raise AppException(ErrorCode.VALIDATION_ERROR, "이름을 확인하세요.")
     inv_code = (req.invitation_code or "").strip().upper()
     admin_code = (req.admin_registration_code or "").strip()
     new_uuid = str(uuid.uuid4())
@@ -1090,13 +1123,20 @@ async def register_with_invitation(
                             "관리자 계정 가입에는 유효한 2차 관리자 등록 코드가 필요합니다.",
                         )
 
-                await cur.execute(
-                    "SELECT uuid FROM users WHERE id = %s OR email = %s LIMIT 1",
-                    (login_id, email),
-                )
-                if await cur.fetchone():
-                    mark_token_failure = True
-                    raise AppException(ErrorCode.DUPLICATE_LOGIN_ID)
+                if provided_id is None:
+                    await cur.execute("SELECT uuid FROM users WHERE LOWER(email) = %s LIMIT 1", (email,))
+                    if await cur.fetchone():
+                        mark_token_failure = True
+                        raise AppException(ErrorCode.DUPLICATE_LOGIN_ID)
+                    login_id = await _resolve_unique_login_id(cur, derived_id)
+                else:
+                    await cur.execute(
+                        "SELECT uuid FROM users WHERE id = %s OR email = %s LIMIT 1",
+                        (login_id, email),
+                    )
+                    if await cur.fetchone():
+                        mark_token_failure = True
+                        raise AppException(ErrorCode.DUPLICATE_LOGIN_ID)
 
                 raw_target_year = inv.get("target_year")
                 if raw_target_year is not None:
@@ -1234,13 +1274,20 @@ async def register_with_invitation(
                         ErrorCode.FORBIDDEN,
                         "관리자 계정 가입에는 유효한 관리자 등록 코드가 필요합니다.",
                     )
-                await cur.execute(
-                    "SELECT uuid FROM users WHERE id = %s OR LOWER(email) = %s LIMIT 1",
-                    (login_id, email),
-                )
-                if await cur.fetchone():
-                    mark_token_failure = True
-                    raise AppException(ErrorCode.DUPLICATE_LOGIN_ID)
+                if provided_id is None:
+                    await cur.execute("SELECT uuid FROM users WHERE LOWER(email) = %s LIMIT 1", (email,))
+                    if await cur.fetchone():
+                        mark_token_failure = True
+                        raise AppException(ErrorCode.DUPLICATE_LOGIN_ID)
+                    login_id = await _resolve_unique_login_id(cur, derived_id)
+                else:
+                    await cur.execute(
+                        "SELECT uuid FROM users WHERE id = %s OR LOWER(email) = %s LIMIT 1",
+                        (login_id, email),
+                    )
+                    if await cur.fetchone():
+                        mark_token_failure = True
+                        raise AppException(ErrorCode.DUPLICATE_LOGIN_ID)
 
                 consumed = await consume_one_time_key(redis, reg_token_key)
                 if not consumed:
@@ -1273,21 +1320,21 @@ async def register_with_invitation(
                         )
                     await cur.execute(
                         """
-                        SELECT s.student_id AS roster_pk, s.uuid, s.name,
-                               u.password AS user_password, u.is_deleted AS user_deleted
+                        SELECT s.student_id AS roster_pk, s.uuid, s.name, s.email,
+                               u.id AS existing_id, u.password AS user_password, u.is_deleted AS user_deleted
                         FROM students s
                         JOIN student_academic_records sar ON s.student_id = sar.student_id
                         JOIN academic_years ay ON ay.year_id = sar.year_id
                         LEFT JOIN users u ON u.uuid = s.uuid
                         WHERE ay.status = 'ACTIVE'
-                          AND LOWER(s.email) = %s
-                          AND s.name = %s
+                          AND (LOWER(s.email) = %s OR LOWER(s.email) LIKE %s)
+                          AND REGEXP_REPLACE(s.name, '[[:space:]]*\\([0-9]+\\)$', '') = %s
                           AND sar.grade = %s AND sar.class = %s AND sar.number = %s
                           AND COALESCE(s.is_deleted, 0) = 0
                         LIMIT 1
                         FOR UPDATE
                         """,
-                        (email, clean_name, req.grade, req.class_no, req.number),
+                        (email, f"%{PLACEHOLDER_EMAIL_DOMAIN}", clean_name, req.grade, req.class_no, req.number),
                     )
                     roster_row = await cur.fetchone()
                     if not roster_row:
@@ -1301,12 +1348,12 @@ async def register_with_invitation(
                 else:
                     await cur.execute(
                         """
-                        SELECT t.teachers_id AS roster_pk, t.uuid, t.name,
-                               u.password AS user_password, u.is_deleted AS user_deleted
+                        SELECT t.teachers_id AS roster_pk, t.uuid, t.name, t.email,
+                               u.id AS existing_id, u.password AS user_password, u.is_deleted AS user_deleted
                         FROM teachers t
                         LEFT JOIN users u ON u.uuid = t.uuid
                         WHERE LOWER(t.email) = %s
-                          AND t.name = %s
+                          AND REGEXP_REPLACE(t.name, '[[:space:]]*\\([0-9]+\\)$', '') = %s
                           AND COALESCE(t.is_deleted, 0) = 0
                         LIMIT 1
                         FOR UPDATE
@@ -1325,14 +1372,22 @@ async def register_with_invitation(
 
                 existing_uuid = roster_row["uuid"]
                 roster_pk = roster_row["roster_pk"]
+                has_placeholder_email = is_placeholder_email(roster_row.get("email"))
                 if existing_uuid is None:
-                    await cur.execute(
-                        "SELECT uuid FROM users WHERE id = %s OR LOWER(email) = %s LIMIT 1",
-                        (login_id, email),
-                    )
-                    if await cur.fetchone():
-                        mark_token_failure = True
-                        raise AppException(ErrorCode.DUPLICATE_LOGIN_ID)
+                    if provided_id is None:
+                        await cur.execute("SELECT uuid FROM users WHERE LOWER(email) = %s LIMIT 1", (email,))
+                        if await cur.fetchone():
+                            mark_token_failure = True
+                            raise AppException(ErrorCode.DUPLICATE_LOGIN_ID)
+                        login_id = await _resolve_unique_login_id(cur, derived_id)
+                    else:
+                        await cur.execute(
+                            "SELECT uuid FROM users WHERE id = %s OR LOWER(email) = %s LIMIT 1",
+                            (login_id, email),
+                        )
+                        if await cur.fetchone():
+                            mark_token_failure = True
+                            raise AppException(ErrorCode.DUPLICATE_LOGIN_ID)
 
                     consumed = await consume_one_time_key(redis, reg_token_key)
                     if not consumed:
@@ -1346,10 +1401,16 @@ async def register_with_invitation(
                         (new_uuid, login_id, pw_hash, email, role_code),
                     )
                     if is_student:
-                        await cur.execute(
-                            "UPDATE students SET uuid = %s WHERE student_id = %s AND uuid IS NULL",
-                            (new_uuid, roster_pk),
-                        )
+                        if has_placeholder_email:
+                            await cur.execute(
+                                "UPDATE students SET uuid = %s, email = %s WHERE student_id = %s AND uuid IS NULL",
+                                (new_uuid, email, roster_pk),
+                            )
+                        else:
+                            await cur.execute(
+                                "UPDATE students SET uuid = %s WHERE student_id = %s AND uuid IS NULL",
+                                (new_uuid, roster_pk),
+                            )
                     else:
                         await cur.execute(
                             "UPDATE teachers SET uuid = %s WHERE teachers_id = %s AND uuid IS NULL",
@@ -1370,28 +1431,60 @@ async def register_with_invitation(
                     not bool(roster_row.get("user_deleted"))
                     and roster_row.get("user_password") == INVITE_ONLY_MARKER
                 ):
-                    await cur.execute(
-                        "SELECT uuid FROM users WHERE id = %s AND uuid <> %s LIMIT 1",
-                        (login_id, existing_uuid),
-                    )
-                    if await cur.fetchone():
-                        mark_token_failure = True
-                        raise AppException(ErrorCode.DUPLICATE_LOGIN_ID)
+                    if has_placeholder_email:
+                        await cur.execute(
+                            "SELECT uuid FROM users WHERE LOWER(email) = %s AND uuid <> %s LIMIT 1",
+                            (email, existing_uuid),
+                        )
+                        if await cur.fetchone():
+                            mark_token_failure = True
+                            raise AppException(ErrorCode.DUPLICATE_LOGIN_ID, "이미 사용 중인 이메일 주소입니다.")
+                    existing_login_id = roster_row.get("existing_id")
+                    if provided_id is None:
+                        if existing_login_id and not is_placeholder_login_id(existing_login_id):
+                            login_id = str(existing_login_id)
+                        else:
+                            login_id = await _resolve_unique_login_id(cur, derived_id, exclude_uuid=str(existing_uuid))
+                    else:
+                        await cur.execute(
+                            "SELECT uuid FROM users WHERE id = %s AND uuid <> %s LIMIT 1",
+                            (login_id, existing_uuid),
+                        )
+                        if await cur.fetchone():
+                            mark_token_failure = True
+                            raise AppException(ErrorCode.DUPLICATE_LOGIN_ID)
 
                     consumed = await consume_one_time_key(redis, reg_token_key)
                     if not consumed:
                         raise AppException(ErrorCode.UNAUTHORIZED, "유효하지 않거나 이미 사용된 가입 인증 토큰입니다.")
 
-                    await cur.execute(
-                        """
-                        UPDATE users
-                        SET id = %s, password = %s, must_change_password = FALSE, password_changed_at = NOW()
-                        WHERE uuid = %s AND password = %s AND is_deleted = FALSE
-                        """,
-                        (login_id, pw_hash, existing_uuid, INVITE_ONLY_MARKER),
-                    )
-                    if getattr(cur, "rowcount", 0) != 1:
-                        raise AppException(ErrorCode.CONFLICT, "이미 가입이 완료된 계정입니다.")
+                    if has_placeholder_email:
+                        await cur.execute(
+                            """
+                            UPDATE users
+                            SET id = %s, email = %s, password = %s, must_change_password = FALSE, password_changed_at = NOW()
+                            WHERE uuid = %s AND password = %s AND is_deleted = FALSE
+                            """,
+                            (login_id, email, pw_hash, existing_uuid, INVITE_ONLY_MARKER),
+                        )
+                        if getattr(cur, "rowcount", 0) != 1:
+                            raise AppException(ErrorCode.CONFLICT, "이미 가입이 완료된 계정입니다.")
+                        if is_student:
+                            await cur.execute(
+                                "UPDATE students SET email = %s WHERE student_id = %s",
+                                (email, roster_pk),
+                            )
+                    else:
+                        await cur.execute(
+                            """
+                            UPDATE users
+                            SET id = %s, password = %s, must_change_password = FALSE, password_changed_at = NOW()
+                            WHERE uuid = %s AND password = %s AND is_deleted = FALSE
+                            """,
+                            (login_id, pw_hash, existing_uuid, INVITE_ONLY_MARKER),
+                        )
+                        if getattr(cur, "rowcount", 0) != 1:
+                            raise AppException(ErrorCode.CONFLICT, "이미 가입이 완료된 계정입니다.")
 
                     await cur.execute(
                         """

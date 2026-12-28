@@ -8412,12 +8412,13 @@ components:
           maxLength: 40
           minLength: 3
         id:
+          title: Id
+          description: 로그인 아이디 (선택 · 미입력 시 이메일 기반 자동 생성 또는 기존 명단 아이디 유지)
+          nullable: true
           type: string
           maxLength: 50
           minLength: 3
           pattern: ^[A-Za-z0-9_.-]+$
-          title: Id
-          description: 로그인 아이디
         password:
           type: string
           maxLength: 72
@@ -8505,7 +8506,6 @@ components:
       additionalProperties: false
       type: object
       required:
-      - id
       - password
       - name
       - email
