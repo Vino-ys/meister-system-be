@@ -26,7 +26,7 @@ from schemas.neis_excel import (
     GradeUnmatchedItem,
 )
 from schemas.teacher_direct_grant import DirectGrant
-from services.neis_attendance import _load_class_students
+from services.neis_attendance import _load_class_students, _strip_homonym_suffix
 from services.neis_excel_parser import parse_neis_grades
 from services.partc_scope import academic_year
 from services.teacher_direct_grant import grant_direct
@@ -143,7 +143,7 @@ async def preview_grades(
         else:
             empty_students += 1
         seat = (row["grade"], row["class_no"], row["number"])
-        match = exact_map.get((*seat, row["name"]))
+        match = exact_map.get((*seat, _strip_homonym_suffix(row["name"])))
         if match is None:
             reason = "NAME_MISMATCH" if seat in seat_map else "STUDENT_NOT_FOUND"
             unmatched.append(

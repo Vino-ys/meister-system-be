@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -37,6 +38,11 @@ _ROW_ERRORS = {
     ErrorCode.EVALUATION_PERIOD_CLOSED,
 }
 _ZERO = Decimal(0)
+_HOMONYM_SUFFIX_RE = re.compile(r"\s*\(\d+\)$")
+
+
+def _strip_homonym_suffix(name: str) -> str:
+    return _HOMONYM_SUFFIX_RE.sub("", str(name).strip())
 
 
 async def _load_class_students(
@@ -56,7 +62,7 @@ async def _load_class_students(
     exact: dict[tuple[int, int, int, str], dict[str, Any]] = {}
     by_seat: dict[tuple[int, int, int], str] = {}
     for row in rows:
-        name = str(row["name"]).strip()
+        name = _strip_homonym_suffix(row["name"])
         seat = (int(row["grade"]), int(row["class_no"]), int(row["number"]))
         exact[(*seat, name)] = row
         by_seat[seat] = name
@@ -86,7 +92,7 @@ async def preview_attendance(
 
     for row in parsed["students"]:
         seat = (row["grade"], row["class_no"], row["number"])
-        match = exact_map.get((*seat, row["name"]))
+        match = exact_map.get((*seat, _strip_homonym_suffix(row["name"])))
         if match is None:
             reason = "NAME_MISMATCH" if seat in seat_map else "STUDENT_NOT_FOUND"
             unmatched.append(
