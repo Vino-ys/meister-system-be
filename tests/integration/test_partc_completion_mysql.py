@@ -158,9 +158,9 @@ async def env(monkeypatch, tmp_path):
             await raw.aclose()
 
 
-def workbook(rows):
+def workbook(rows, headers=HEADERS):
     wb = openpyxl.Workbook()
-    wb.active.append(HEADERS)
+    wb.active.append(headers)
     for row in rows:
         wb.active.append(row)
     stream = io.BytesIO()
@@ -674,3 +674,57 @@ async def test_import_multiple_dates_keeps_daily_budget_and_confirmation_numbers
             (a[0].student_id,),
         )
         assert [x[0] for x in await cur.fetchall()] == ["BATCH-0", "BATCH-1", "BATCH-2"]
+
+
+async def test_neis_batch_rechecks_identity_and_keeps_period_hours(env):
+    database, _, _, actors, client, headers, _ = env
+    sid = actors[0].student_id
+    sheet = workbook(
+        [
+            ["공업계 공통과정 2학년 1반"],
+            [
+                "번호",
+                "성명",
+                "학년",
+                "일자 또는 기간",
+                "장소 또는 주관기관명",
+                "활동내용",
+                "시간",
+                "누계시간(학년별)",
+                "누계시간(전체)",
+            ],
+            [1, "Test", 2, "2035.05.08. - 2035.05.10.", "(개인)지역도서관", "도서 정리", 18, 18, 18],
+            [None, None, None, "2035.05.12.", "(학교)학교", "행사 지원", 1, 19, 19],
+        ],
+        headers=["학교생활기록부 봉사활동상황"],
+    )
+    path = "/api/v2/volunteer/records/upload-excel/confirm"
+
+    async def preview_token():
+        response = await upload(client, headers, sheet, source="NEIS")
+        assert response.status_code == 200, response.text
+        data = response.json()["data"]
+        assert data["valid_rows_count"] == 2, data
+        return {"preview_token": data["preview_token"], "skip_errors": False}
+
+    payload = await preview_token()
+    async with database() as conn, conn.cursor() as cur:
+        await cur.execute("UPDATE students SET name='Changed' WHERE student_id=%s", (sid,))
+        try:
+            denied = await client.post(path, headers=headers(2), json=payload)
+            assert denied.status_code == 404, denied.text
+        finally:
+            await cur.execute("UPDATE students SET name='Test' WHERE student_id=%s", (sid,))
+    response = await client.post(path, headers=headers(2), json=await preview_token())
+    assert response.status_code == 200 and response.json()["data"]["applied_count"] == 2, response.text
+    async with database() as conn, conn.cursor() as cur:
+        await cur.execute(
+            """SELECT approved_hours,source,confirmation_number FROM volunteer_records
+               WHERE student_id=%s ORDER BY activity_date""",
+            (sid,),
+        )
+        records = await cur.fetchall()
+        assert [row[0] for row in records] == [18, 1]
+        assert all(row[1] == "EXCEL_NEIS" and row[2].startswith("NEIS-") for row in records)
+    duplicate = await upload(client, headers, sheet, source="NEIS")
+    assert duplicate.json()["data"]["error_rows_count"] == 2, duplicate.text

@@ -185,6 +185,10 @@ def test_standard_template_backward_compatible_and_keeps_col_limit(tmp_path):
 
 
 class NeisImportCursor(AwardCursor):
+    async def executemany(self, sql, entries):
+        for params in entries:
+            await self.execute(sql, params)
+
     async def execute(self, sql, params=()):
         norm = " ".join(sql.upper().split())
         state = self.conn.state
@@ -211,6 +215,12 @@ class NeisImportCursor(AwardCursor):
                     for ar in state.student_academic_records
                 )
             ]
+        elif "FROM JSON_TABLE" in norm and "DAY_KEY" in norm:
+            for sid, day in json.loads(params[0]):
+                student = next(s for s in state.students if s["student_id"] == sid)
+                self._results.append(
+                    {"sid": sid, "day_key": date.fromisoformat(day), "student_uid": student["student_uid"], "hours": 0}
+                )
         elif "SELECT FINGERPRINT FROM VOLUNTEER_IMPORT_ENTRIES" in norm:
             self._results = [
                 {"fingerprint": fp} for fp in getattr(state, "import_fps", set()) if fp == params[0]
@@ -225,14 +235,6 @@ class NeisImportCursor(AwardCursor):
 
                 raise IntegrityError(1062, "Duplicate entry")
             fps.add(params[0])
-            self.rowcount = 1
-        elif "UPDATE VOLUNTEER_RECORDS SET CONFIRMATION_NUMBER=%S" in norm:
-            conf, vid = params
-            for r in state.volunteer_records:
-                if r["volunteer_id"] == vid:
-                    r["confirmation_number"] = conf
-                    self.rowcount = 1
-        elif "UPDATE VOLUNTEER_IMPORT_ENTRIES SET VOLUNTEER_ID=%S" in norm:
             self.rowcount = 1
         else:
             return await super().execute(sql, params)

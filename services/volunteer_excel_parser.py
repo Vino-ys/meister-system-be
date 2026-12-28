@@ -363,13 +363,14 @@ def parse_excel(path: Path):
     try:
         if getattr(wb, "_external_links", []):
             raise AppException(ErrorCode.INVALID_FILE_TYPE)
+        wb.active.reset_dimensions()
         rows = list(_checked_values(wb.active))
     finally:
         wb.close()
     if _is_neis_volunteer_sheet(rows):
         return _parse_neis_volunteer_sheet(rows)
     if len(rows) > 501 or any(len(row) > 9 for row in rows):
-        raise AppException(ErrorCode.FILE_TOO_LARGE)
+        raise AppException(ErrorCode.VALIDATION_ERROR)
     return _parse_standard_volunteer_sheet(rows)
 
 

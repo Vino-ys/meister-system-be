@@ -51,6 +51,7 @@ def award_row(item, sid, year):
             "location_type": item.location_type,
             "category": "GENERAL",
             "organization": item.organization,
+            "confirmation_number": item.confirmation_number,
             "activity_date": item.activity_date,
             "approved_hours": item.approved_hours,
             "activity_content": item.activity_content,
