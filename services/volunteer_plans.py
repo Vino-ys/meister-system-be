@@ -214,17 +214,33 @@ async def list_plans(
     student_id: int | None,
     status: str | None,
     year: int | None,
+    scope: str = "mine",
     request: Request | None = None,
 ) -> PlanList:
-    await precheck_reader(conn, actor, year=year, request=request)
+    if scope not in {"mine", "all"}:
+        raise AppException(ErrorCode.VALIDATION_ERROR)
     if actor.role == "student":
+        if scope == "all":
+            raise AppException(ErrorCode.FORBIDDEN)
         if student_id is not None and student_id != actor.student_id:
             # 대상 존재 조회 없이 입력 소유권만 검사하므로 임의 ID에 동일한 응답입니다.
             raise AppException(ErrorCode.FORBIDDEN)
         student_id = actor.student_id
+    elif scope == "all" and actor.role == "teacher":
+        if actor.teachers_id is None:
+            raise AppException(ErrorCode.FORBIDDEN)
+    else:
+        await precheck_reader(conn, actor, year=year, request=request)
+    query_actor = actor.model_copy(update={"role": "admin"}) if scope == "all" and actor.role == "teacher" else actor
     async with _transaction(conn):
         total, rows = await fetch_plan_page(
-            conn, actor, student_id=student_id, status=status, year=year, size=pagination.size, offset=pagination.offset
+            conn,
+            query_actor,
+            student_id=student_id,
+            status=status,
+            year=year,
+            size=pagination.size,
+            offset=pagination.offset,
         )
         # SQL EXISTS가 각 행의 실제 연도별 배정을 검사합니다. 행별 재조회/N+1은 없습니다.
         await _audit(

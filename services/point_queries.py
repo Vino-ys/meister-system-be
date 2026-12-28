@@ -13,7 +13,9 @@ from services.volunteer_db import plan_transaction
 
 
 @audit_scope_denials
-async def list_points(conn, actor, paging, *, student_id=None, year=None, kind=None, request=None):
+async def list_points(
+    conn, actor, paging, *, student_id=None, year=None, kind=None, grade=None, class_no=None, request=None
+):
     async with plan_transaction(conn):
         ay = await academic_year(conn, year)
         scope = {"grade": None, "class_no": None}
@@ -27,8 +29,13 @@ async def list_points(conn, actor, paging, *, student_id=None, year=None, kind=N
             own_teacher_id = effective.teachers_id
             if own_teacher_id is None:
                 raise AppException(ErrorCode.FORBIDDEN)
+            scope = {"grade": grade, "class_no": class_no}
         else:
-            scope = await resolve_teacher_scope(effective, conn, request=request)
+            scope = await resolve_teacher_scope(
+                effective, conn, requested_grade=grade, requested_class=class_no, request=request
+            )
+            if actor.role == "admin":
+                scope = {"grade": grade, "class_no": class_no}
         if student_id is not None and own_teacher_id is None:
             await authorize_student_access(
                 actor.model_copy(update={"year_id": None}), student_id, conn, year_id=ay["year_id"], request=request
@@ -89,11 +96,14 @@ async def list_points(conn, actor, paging, *, student_id=None, year=None, kind=N
 async def threshold_panel(conn, actor, paging, *, level, grade=None, class_no=None, year=None, request=None):
     if level not in {10, 20}:
         raise AppException(ErrorCode.VALIDATION_ERROR)
-    if actor.role != "teacher":
+    if actor.role not in {"teacher", "admin"}:
         raise AppException(ErrorCode.FORBIDDEN)
     async with plan_transaction(conn):
         ay = await academic_year(conn, year)
-        scope = await class_scope(conn, actor, ay["year_id"], grade=grade, class_no=class_no, request=request)
+        if actor.role == "admin":
+            scope = {"grade": grade, "class_no": class_no}
+        else:
+            scope = await class_scope(conn, actor, ay["year_id"], grade=grade, class_no=class_no, request=request)
         async with conn.cursor(cursor=DictCursor) as cur:
             await cur.execute(
                 """SELECT s.student_id,s.name,sar.grade,sar.`class` AS class_no,
@@ -108,7 +118,8 @@ async def threshold_panel(conn, actor, paging, *, level, grade=None, class_no=No
                 JOIN student_academic_records sar ON sar.student_id=s.student_id AND sar.year_id=m.year_id
                 WHERE m.year_id=%s AND COALESCE(m.is_deleted,FALSE)=FALSE AND m.is_reflected=TRUE
                   AND COALESCE(s.is_deleted,FALSE)=FALSE
-                  AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR)) AND u.is_deleted=FALSE AND sar.grade=%s AND sar.`class`=%s
+                  AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR)) AND u.is_deleted=FALSE
+                  AND (%s IS NULL OR sar.grade=%s) AND (%s IS NULL OR sar.`class`=%s)
                 GROUP BY s.student_id,s.name,sar.grade,sar.`class`,sar.number
                 HAVING demerit_points-merit_points>=%s
                 ORDER BY demerit_points-merit_points DESC,s.student_id LIMIT %s OFFSET %s""",
@@ -119,6 +130,8 @@ async def threshold_panel(conn, actor, paging, *, level, grade=None, class_no=No
                     level,
                     ay["year_id"],
                     scope["grade"],
+                    scope["grade"],
+                    scope["class_no"],
                     scope["class_no"],
                     level,
                     paging.size,

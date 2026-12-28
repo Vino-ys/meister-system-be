@@ -86,7 +86,7 @@ async def delete_rule(
 async def create_point(
     request: Request,
     payload: PointCreate,
-    actor: Annotated[Actor, Depends(require_roles("teacher"))],
+    actor: Annotated[Actor, Depends(require_roles("teacher", "admin"))],
     conn: Db,
     redis: Redis,
 ):
@@ -99,7 +99,7 @@ async def create_point(
 async def create_points_batch(
     request: Request,
     payload: PointBatchCreate,
-    actor: Annotated[Actor, Depends(require_roles("teacher"))],
+    actor: Annotated[Actor, Depends(require_roles("teacher", "admin"))],
     conn: Db,
     redis: Redis,
 ):
@@ -118,9 +118,11 @@ async def list_points(
     student_id: Annotated[int | None, Query(gt=0, le=2147483647)] = None,
     type: Kind = None,
     year: Year = None,
+    grade: Annotated[int | None, Query(ge=1, le=3)] = None,
+    class_no: Annotated[int | None, Query(ge=1, le=99)] = None,
 ):
     data = await point_queries.list_points(
-        conn, actor, paging, student_id=student_id, kind=type, year=year, request=request
+        conn, actor, paging, student_id=student_id, kind=type, year=year, grade=grade, class_no=class_no, request=request
     )
     return SrFormat[PointPage].ok(data=data, metadata=build_page_metadata(paging.page, paging.size, data.total))
 
@@ -128,7 +130,7 @@ async def list_points(
 @points_router.get("/points/notifications/threshold", response_model=SrFormat[list[ThresholdStudent]])
 async def thresholds(
     request: Request,
-    actor: Annotated[Actor, Depends(require_roles("teacher"))],
+    actor: Annotated[Actor, Depends(require_roles("teacher", "admin"))],
     conn: Db,
     redis: Redis,
     paging: Annotated[PaginationParams, Depends()],
