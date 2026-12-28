@@ -3,7 +3,6 @@
 from contextlib import aclosing
 from typing import Annotated, Any, Literal
 
-
 from fastapi import APIRouter, Depends, Form, Path, Query, Request
 
 from core.authorization import (
