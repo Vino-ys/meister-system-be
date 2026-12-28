@@ -25,7 +25,17 @@ class MeetingPointsCursor(PointsCursor):
         norm = " ".join(sql.upper().split())
         state = self.conn.state
         self._results, self.rowcount = [], 0
-        if "UPDATE MERITS SET POINTS=%S" in norm:
+        if "SELECT S.STUDENT_ID FROM STUDENTS S JOIN USERS" in norm and len(params) == 1:
+            (sid,) = params
+            self._results = [
+                {"student_id": sid}
+                for s in state.students
+                if s["student_id"] == sid
+                and not s.get("is_deleted", False)
+                and (s.get("retention_until") is None or s["retention_until"] >= points_service.kst_today())
+                and any(u["uuid"] == s["uuid"] and not u.get("is_deleted", False) and u["role"] == 0 for u in state.users)
+            ]
+        elif "UPDATE MERITS SET POINTS=%S" in norm:
             pts, reason, occurred_at, pid, version = params
             for m in state.merits:
                 if m["merits_point_id"] == pid and m["version"] == version and not m.get("is_deleted", False):
@@ -234,6 +244,21 @@ async def test_point_mutation_owner_only_for_teacher_and_admin_for_admin_granted
         )
     ).status_code == 200
     assert (await client.delete(f"/api/v2/points/{a_pid}", headers=headers(db_state, "admin01"))).status_code == 200
+
+
+async def test_point_owner_cannot_mutate_expired_student(client, db_state):
+    response = await client.post(
+        "/api/v2/points",
+        headers=headers(db_state, "normal_t"),
+        json={"student_id": 101, "rule_code": "MR-01", "reason": "최초 부여", "occurred_at": "2026-12-14"},
+    )
+    assert response.status_code == 201, response.text
+    student = next(s for s in db_state.students if s["student_id"] == 101)
+    student["retention_until"] = date(2026, 12, 19)
+    path = f"/api/v2/points/{response.json()['data']['point_id']}"
+    owner = headers(db_state, "normal_t")
+    assert (await client.patch(path, headers=owner, json={"version": 1, "reason": "정정"})).status_code == 404
+    assert (await client.delete(path, headers=owner)).status_code == 404
 
 
 async def test_threshold_panel_allows_admin_all_and_filtered(client, db_state):
