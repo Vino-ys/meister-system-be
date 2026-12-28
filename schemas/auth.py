@@ -113,7 +113,13 @@ class RegisterRequest(StrictBaseModel):
     """[AUTH-08] 초대 코드/관리자 코드/사전 등록 명단 기반 회원가입 요청 (단일 DB 트랜잭션)."""
 
     invitation_code: str | None = Field(default=None, min_length=3, max_length=40, description="초대 코드")
-    id: str = Field(..., min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$", description="로그인 아이디")
+    id: str | None = Field(
+        default=None,
+        min_length=3,
+        max_length=50,
+        pattern=r"^[A-Za-z0-9_.-]+$",
+        description="로그인 아이디 (생략 시 이메일 기반으로 자동 생성)",
+    )
     password: str = Field(..., min_length=8, max_length=72, description="비밀번호")
     name: str = Field(..., min_length=1, max_length=20, description="실명")
     email: str = Field(..., min_length=5, max_length=255, description="이메일 주소")
@@ -132,6 +138,13 @@ class RegisterRequest(StrictBaseModel):
     class_no: int | None = Field(default=None, ge=1, le=99)
     number: int | None = Field(default=None, ge=1, le=99)
     roster_role: Literal["student", "teacher"] | None = None
+
+    @field_validator("id", mode="before")
+    @classmethod
+    def blank_id_to_none(cls, value: str | None) -> str | None:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value.strip() if isinstance(value, str) else value
 
     @model_validator(mode="after")
     def validate_roster_fields(self) -> RegisterRequest:
