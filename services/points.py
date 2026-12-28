@@ -2,7 +2,7 @@
 
 from asyncmy.cursors import DictCursor
 
-from core.authorization import authorize_point_grant, authorize_point_mutation, authorize_student_access
+from core.authorization import authorize_point_mutation, authorize_student_access
 from core.exceptions import AppException, ErrorCode
 from schemas.points import PointBatchView, PointDeleted, PointView
 from services.merit_rules import validate_sign
@@ -86,6 +86,13 @@ async def log_change(conn, actor, pid, action, before, after, *, request=None):
     )
 
 
+def _authorize_point_grant_or_admin(actor) -> None:
+    if actor.role not in {"teacher", "admin"}:
+        raise AppException(ErrorCode.FORBIDDEN, "상벌점 부여는 교사 또는 관리자만 가능합니다.")
+    if actor.role == "teacher" and actor.teachers_id is None:
+        raise AppException(ErrorCode.FORBIDDEN)
+
+
 async def _load_grant_rule_and_verify_teacher(conn, actor, year_id, payload):
     async with conn.cursor(cursor=DictCursor) as cur:
         await cur.execute(
@@ -97,12 +104,13 @@ async def _load_grant_rule_and_verify_teacher(conn, actor, year_id, payload):
         if rule is None:
             raise AppException(ErrorCode.NOT_FOUND)
         validate_sign(rule["type"], rule["default_points"])
-        await cur.execute(
-            "SELECT teachers_id FROM teachers WHERE teachers_id=%s AND COALESCE(is_deleted,FALSE)=FALSE FOR SHARE",
-            (actor.teachers_id,),
-        )
-        if await cur.fetchone() is None:
-            raise AppException(ErrorCode.FORBIDDEN)
+        if actor.role == "teacher":
+            await cur.execute(
+                "SELECT teachers_id FROM teachers WHERE teachers_id=%s AND COALESCE(is_deleted,FALSE)=FALSE FOR SHARE",
+                (actor.teachers_id,),
+            )
+            if await cur.fetchone() is None:
+                raise AppException(ErrorCode.FORBIDDEN)
         return rule
 
 
@@ -121,7 +129,7 @@ async def _insert_point_for_student(conn, actor, year_id, student_id, rule, payl
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             (
                 student_id,
-                actor.teachers_id,
+                None if actor.role == "admin" else actor.teachers_id,
                 year_id,
                 grade,
                 rule["rule_id"],
@@ -140,7 +148,7 @@ async def _insert_point_for_student(conn, actor, year_id, student_id, rule, payl
 
 
 async def create_point(conn, actor, payload, *, request=None):
-    authorize_point_grant(actor)
+    _authorize_point_grant_or_admin(actor)
     async with plan_transaction(conn):
         year = await _active_year(conn)
         if payload.occurred_at > kst_today():
@@ -160,7 +168,7 @@ async def create_point(conn, actor, payload, *, request=None):
 
 
 async def create_points_batch(conn, actor, payload, *, request=None):
-    authorize_point_grant(actor)
+    _authorize_point_grant_or_admin(actor)
     if (
         not payload.student_ids
         or len(payload.student_ids) > 100

@@ -148,17 +148,27 @@ async def list_records(
     source: str | None = None,
     year: int | None = None,
     semester: int | None = None,
+    scope: str = "mine",
     request: Request | None = None,
 ) -> RecordList:
-    await precheck_reader(conn, actor, year=year, request=request)
+    if scope not in {"mine", "all"}:
+        raise AppException(ErrorCode.VALIDATION_ERROR)
     if actor.role == "student":
+        if scope == "all":
+            raise AppException(ErrorCode.FORBIDDEN)
         if student_id is not None and student_id != actor.student_id:
             raise AppException(ErrorCode.FORBIDDEN)
         student_id = actor.student_id
+    elif scope == "all" and actor.role == "teacher":
+        if actor.teachers_id is None:
+            raise AppException(ErrorCode.FORBIDDEN)
+    else:
+        await precheck_reader(conn, actor, year=year, request=request)
+    query_actor = actor.model_copy(update={"role": "admin"}) if scope == "all" and actor.role == "teacher" else actor
     async with plan_transaction(conn):
         total, rows = await fetch_record_page(
             conn,
-            actor,
+            query_actor,
             student_id=student_id,
             status=status,
             source=source,

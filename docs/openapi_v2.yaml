@@ -7687,6 +7687,11 @@ components:
         failed_count:
           type: integer
           title: Failed Count
+        issued_credentials:
+          items:
+            $ref: '#/components/schemas/LiveIssuedCredential'
+          type: array
+          title: Issued Credentials
       additionalProperties: false
       type: object
       required:
@@ -8413,7 +8418,7 @@ components:
           minLength: 3
         id:
           title: Id
-          description: 로그인 아이디 (선택 · 미입력 시 이메일 기반 자동 생성 또는 기존 명단 아이디 유지)
+          description: 로그인 아이디 (생략 시 이메일 기반으로 자동 생성)
           nullable: true
           type: string
           maxLength: 50
@@ -12472,6 +12477,11 @@ components:
         failed_count:
           type: integer
           title: Failed Count
+        issued_credentials:
+          items:
+            $ref: '#/components/schemas/LiveIssuedCredential'
+          type: array
+          title: Issued Credentials
         academic_records_created:
           type: integer
           title: Academic Records Created
@@ -14723,6 +14733,498 @@ components:
           - $ref: '#/components/schemas/PartCErrorDetail'
       type: object
       title: SrFormat[DeletedYear]
+    LiveAreaCreate:
+      properties:
+        name:
+          type: string
+          maxLength: 60
+          minLength: 1
+          pattern: \S
+          title: Name
+        grade:
+          type: integer
+          maximum: 3.0
+          minimum: 0.0
+          title: Grade
+          default: 0
+        max_score:
+          anyOf:
+          - type: number
+            maximum: 999.99
+            exclusiveMinimum: true
+            minimum: 0.0
+          - type: string
+          title: Max Score
+        weight:
+          title: Weight
+          nullable: true
+          anyOf:
+          - type: number
+            maximum: 100.0
+            minimum: 0.0
+          - type: string
+        ratio:
+          title: Ratio
+          nullable: true
+          anyOf:
+          - type: number
+            maximum: 100.0
+            minimum: 0.0
+          - type: string
+        display_order:
+          title: Display Order
+          nullable: true
+          type: integer
+          maximum: 99.0
+          minimum: 0.0
+        description:
+          title: Description
+          nullable: true
+          type: string
+          maxLength: 5000
+      additionalProperties: false
+      type: object
+      required:
+      - name
+      - max_score
+      title: AreaCreate
+    LiveAreaDeleteView:
+      properties:
+        area_id:
+          type: integer
+          title: Area Id
+        year:
+          type: integer
+          title: Year
+        name:
+          type: string
+          title: Name
+        deleted:
+          type: boolean
+          title: Deleted
+          default: true
+      additionalProperties: false
+      type: object
+      required:
+      - area_id
+      - year
+      - name
+      title: AreaDeleteView
+    LiveCreatedStudent:
+      properties:
+        user_uuid:
+          type: string
+          title: User Uuid
+        student_id:
+          type: integer
+          title: Student Id
+        student_uid:
+          type: string
+          title: Student Uid
+        id:
+          type: string
+          title: Id
+        email:
+          type: string
+          title: Email
+        name:
+          type: string
+          title: Name
+        target_year:
+          type: integer
+          title: Target Year
+        grade:
+          type: integer
+          title: Grade
+        class_no:
+          type: integer
+          title: Class No
+        number:
+          type: integer
+          title: Number
+        must_change_password:
+          type: boolean
+          title: Must Change Password
+        initial_password:
+          title: Initial Password
+          nullable: true
+          type: string
+        created_at:
+          type: string
+          title: Created At
+      additionalProperties: false
+      type: object
+      required:
+      - user_uuid
+      - student_id
+      - student_uid
+      - id
+      - email
+      - name
+      - target_year
+      - grade
+      - class_no
+      - number
+      - must_change_password
+      - created_at
+      title: CreatedStudent
+    LiveCreatedTeacher:
+      properties:
+        user_uuid:
+          type: string
+          title: User Uuid
+        teacher_id:
+          type: integer
+          title: Teacher Id
+        id:
+          type: string
+          title: Id
+        email:
+          type: string
+          title: Email
+        name:
+          type: string
+          title: Name
+        position:
+          title: Position
+          nullable: true
+          type: string
+          enum:
+          - 정담임
+          - 부담임
+          - 일반교사
+        grade:
+          title: Grade
+          nullable: true
+          type: integer
+        class_no:
+          title: Class No
+          nullable: true
+          type: integer
+        year:
+          title: Year
+          nullable: true
+          type: integer
+        must_change_password:
+          type: boolean
+          title: Must Change Password
+        initial_password:
+          title: Initial Password
+          nullable: true
+          type: string
+        created_at:
+          type: string
+          title: Created At
+      additionalProperties: false
+      type: object
+      required:
+      - user_uuid
+      - teacher_id
+      - id
+      - email
+      - name
+      - position
+      - grade
+      - class_no
+      - year
+      - must_change_password
+      - created_at
+      title: CreatedTeacher
+    LiveIssuedCredential:
+      properties:
+        email:
+          type: string
+          title: Email
+        name:
+          type: string
+          title: Name
+        initial_password:
+          type: string
+          title: Initial Password
+        id:
+          title: Id
+          nullable: true
+          type: string
+        student_uid:
+          title: Student Uid
+          nullable: true
+          type: string
+      additionalProperties: false
+      type: object
+      required:
+      - email
+      - name
+      - initial_password
+      title: IssuedCredential
+    LiveSrFormatAreaDeleteView:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          description: 응답 데이터 페이로드
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/LiveAreaDeleteView'
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PartCPageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCErrorDetail'
+      type: object
+      title: SrFormat[AreaDeleteView]
+    LiveSrFormatCreatedStudent:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          description: 응답 데이터 페이로드
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/LiveCreatedStudent'
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PartCPageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCErrorDetail'
+      type: object
+      title: SrFormat[CreatedStudent]
+    LiveSrFormatCreatedTeacher:
+      properties:
+        status:
+          type: integer
+          title: Status
+          description: HTTP 상태 코드
+          default: 200
+        code:
+          type: string
+          title: Code
+          description: 비즈니스 결과/에러 코드
+          default: SUCCESS
+        message:
+          type: string
+          title: Message
+          description: 응답 메시지
+          default: 요청이 성공적으로 처리되었습니다.
+        data:
+          description: 응답 데이터 페이로드
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/LiveCreatedTeacher'
+        metadata:
+          title: Metadata
+          description: 페이징 또는 부가 메타데이터
+          nullable: true
+          anyOf:
+          - $ref: '#/components/schemas/PartCPageMetadata'
+          - additionalProperties: true
+            type: object
+        status_code:
+          type: integer
+          title: Status Code
+          description: HTTP 상태 코드 (레거시 호환)
+          default: 200
+        success:
+          type: boolean
+          title: Success
+          description: 성공 여부
+          default: true
+        error:
+          description: 실패 시 에러 객체
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/PartCErrorDetail'
+      type: object
+      title: SrFormat[CreatedTeacher]
+    LiveStudentCreate:
+      properties:
+        name:
+          type: string
+          maxLength: 20
+          minLength: 1
+          title: Name
+        student_uid:
+          type: string
+          maxLength: 30
+          minLength: 1
+          pattern: \S
+          title: Student Uid
+        grade:
+          type: integer
+          maximum: 3.0
+          minimum: 1.0
+          title: Grade
+        class_no:
+          type: integer
+          maximum: 127.0
+          minimum: 1.0
+          title: Class No
+        number:
+          type: integer
+          maximum: 127.0
+          minimum: 1.0
+          title: Number
+        target_year:
+          type: integer
+          maximum: 9998.0
+          minimum: 1000.0
+          title: Target Year
+        department:
+          title: Department
+          nullable: true
+          type: string
+          maxLength: 60
+        email:
+          title: Email
+          nullable: true
+          type: string
+          maxLength: 255
+        id:
+          title: Id
+          nullable: true
+          type: string
+          maxLength: 50
+          minLength: 3
+          pattern: ^[A-Za-z0-9_.-]+$
+        admission_year:
+          title: Admission Year
+          nullable: true
+          type: integer
+          maximum: 9998.0
+          minimum: 1900.0
+        initial_password:
+          title: Initial Password
+          nullable: true
+          type: string
+          maxLength: 72
+          minLength: 8
+      additionalProperties: false
+      type: object
+      required:
+      - name
+      - student_uid
+      - grade
+      - class_no
+      - number
+      - target_year
+      title: StudentCreate
+    LiveTeacherCreate:
+      properties:
+        name:
+          type: string
+          maxLength: 20
+          minLength: 1
+          title: Name
+        email:
+          type: string
+          maxLength: 255
+          title: Email
+        id:
+          title: Id
+          nullable: true
+          type: string
+          maxLength: 50
+          minLength: 3
+          pattern: ^[A-Za-z0-9_.-]+$
+        position:
+          title: Position
+          nullable: true
+          type: string
+          enum:
+          - 정담임
+          - 부담임
+          - 일반교사
+        grade:
+          title: Grade
+          nullable: true
+          type: integer
+          maximum: 3.0
+          minimum: 1.0
+        class_no:
+          title: Class No
+          nullable: true
+          type: integer
+          maximum: 127.0
+          minimum: 1.0
+        year:
+          title: Year
+          nullable: true
+          type: integer
+          maximum: 9998.0
+          minimum: 1000.0
+        initial_password:
+          title: Initial Password
+          nullable: true
+          type: string
+          maxLength: 72
+          minLength: 8
+      additionalProperties: false
+      type: object
+      required:
+      - name
+      - email
+      title: TeacherCreate
 paths:
   /auth/login:
     post:
@@ -16230,6 +16732,16 @@ paths:
           maximum: 127
           minimum: 1
         description: 학급 번호 (1, 2, 3, 4)
+      - name: scope
+        in: query
+        required: false
+        schema:
+          enum:
+          - mine
+          - all
+          type: string
+          default: mine
+          title: Scope
       - name: cert_status
         in: query
         required: false
@@ -16656,6 +17168,43 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags:
+      - Part B - Certification Core
+      summary: 미사용 평가 영역 삭제
+      description: 연동 제출·인정 실적 및 상벌점 참조가 없는 평가 영역을 하위 항목·배점 규칙·등급 급간과 함께 삭제합니다.
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: area_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          maximum: 2147483647
+          minimum: 1
+          title: Area Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveSrFormatAreaDeleteView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /criteria/areas/{area_id}/items:
     post:
       tags:
@@ -16992,6 +17541,16 @@ paths:
           type: integer
           maximum: 9998
           minimum: 1900
+      - name: scope
+        in: query
+        required: false
+        schema:
+          enum:
+          - mine
+          - all
+          type: string
+          default: mine
+          title: Scope
       - name: page
         in: query
         required: false
@@ -17290,6 +17849,16 @@ paths:
           type: integer
           maximum: 2
           minimum: 1
+      - name: scope
+        in: query
+        required: false
+        schema:
+          enum:
+          - mine
+          - all
+          type: string
+          default: mine
+          title: Scope
       - name: page
         in: query
         required: false
@@ -17944,6 +18513,24 @@ paths:
           type: integer
           maximum: 2199
           minimum: 2000
+      - name: grade
+        in: query
+        required: false
+        schema:
+          title: Grade
+          nullable: true
+          type: integer
+          maximum: 3
+          minimum: 1
+      - name: class_no
+        in: query
+        required: false
+        schema:
+          title: Class No
+          nullable: true
+          type: integer
+          maximum: 99
+          minimum: 1
       - name: page
         in: query
         required: false
@@ -20366,6 +20953,120 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LiveSrFormatGradePreview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /admin/users/students:
+    post:
+      tags:
+      - Part D - Admin Ops & AI
+      summary: 학생 단건 계정 사전 등록
+      description: 관리자가 신입생·재학생 단건을 사전 등록합니다. 이메일/아이디 미입력 시 placeholder 값을 부여하며 초기 비밀번호 미입력 시 회원가입으로 계정을 활성화합니다.
+      security:
+      - BearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiveStudentCreate'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveSrFormatCreatedStudent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /admin/users/teachers:
+    post:
+      tags:
+      - Part D - Admin Ops & AI
+      summary: 교원 단건 계정 등록
+      description: 관리자가 교원 계정을 등록하고 선택적으로 해당 학년도 직책 및 담임 학급을 배정합니다.
+      security:
+      - BearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiveTeacherCreate'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveSrFormatCreatedTeacher'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OptimisticLockConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /years/{year}/criteria/areas:
+    post:
+      tags:
+      - Part B - Certification Core
+      summary: 평가 영역 생성
+      description: 대상 학년도에 신규 평가 영역을 추가합니다(CLOSED 학년도 및 중복 이름 거부).
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: year
+        in: path
+        required: true
+        schema:
+          type: integer
+          maximum: 9998
+          minimum: 1000
+          title: Year
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiveAreaCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveSrFormatAreaUpdateView'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':

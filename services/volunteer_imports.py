@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import re
 import secrets
 from collections import defaultdict
 from decimal import Decimal
@@ -106,7 +107,11 @@ async def match_student(conn, uid, year_id):
     return row["student_id"]
 
 
+_HOMONYM_SUFFIX_RE = re.compile(r"\s*\(\d+\)$")
+
+
 async def match_neis_student(conn, grade, class_no, number, name, year_id):
+    normalized_name = _HOMONYM_SUFFIX_RE.sub("", (name or "").strip()).strip()
     async with conn.cursor(cursor=DictCursor) as cur:
         await cur.execute(
             """SELECT s.student_id FROM students s JOIN users u ON u.uuid=s.uuid
@@ -116,7 +121,7 @@ async def match_neis_student(conn, grade, class_no, number, name, year_id):
               AND (s.retention_until IS NULL OR s.retention_until>=DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR))
               AND u.is_deleted=FALSE AND u.role=0 AND s.enrollment_status IN ('ENROLLED','RETAINED')
               AND sar.record_status IN ('ACTIVE','RETAINED','TRANSFERRED_IN')""",
-            (year_id, grade, class_no, number, name),
+            (year_id, grade, class_no, number, normalized_name),
         )
         rows = await cur.fetchall()
     if not rows:

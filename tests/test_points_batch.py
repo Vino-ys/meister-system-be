@@ -239,9 +239,10 @@ async def test_batch_create_points_success_and_sorted_order(client, db_state):
 
 
 async def test_batch_create_points_rbac_blocks_admin_and_student(client, db_state):
-    assert (await client.post(BASE, headers=headers(db_state, "admin01"), json=payload())).status_code == 403
+    assert (await client.post(BASE, headers=headers(db_state, "admin01"), json=payload())).status_code == 201
     assert (await client.post(BASE, headers=headers(db_state, "student21"), json=payload())).status_code == 403
-    assert not db_state.merits
+    assert len(db_state.merits) == 2
+    assert all(m["teachers_id"] is None for m in db_state.merits)
 
 
 async def test_batch_create_points_validation_errors(client, db_state):

@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from pydantic import Field, TypeAdapter, field_validator, model_validator
 
 from core.email import validate_email_format
+from core.name_utils import strip_homonym_suffix
 from schemas.common import StrictBaseModel
 from schemas.promotions import RosterRow
 from schemas.years import Year
@@ -31,9 +32,16 @@ class Deactivate(StrictBaseModel):
 
 
 class AccountRow(StrictBaseModel):
-    id: str = Field(min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$")
+    id: str | None = Field(default=None, min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$")
     name: str = Field(min_length=1, max_length=20)
     email: str = Field(max_length=255)
+
+    @field_validator("id", mode="before")
+    @classmethod
+    def blank_id_to_none(cls, value):
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value.strip() if isinstance(value, str) else value
 
     @field_validator("email")
     @classmethod
@@ -118,15 +126,146 @@ class TeacherRoleView(StrictBaseModel):
     updated_at: str
 
 
+class StudentCreate(StrictBaseModel):
+    name: str = Field(min_length=1, max_length=20)
+    student_uid: str = Field(min_length=1, max_length=30, pattern=r"\S")
+    grade: Annotated[int, Field(ge=1, le=3)]
+    class_no: Annotated[int, Field(ge=1, le=127)]
+    number: Annotated[int, Field(ge=1, le=127)]
+    target_year: Year
+    department: str | None = Field(default=None, max_length=60)
+    email: str | None = Field(default=None, max_length=255)
+    id: str | None = Field(default=None, min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$")
+    admission_year: int | None = Field(default=None, ge=1900, le=9998)
+    initial_password: str | None = Field(default=None, min_length=8, max_length=72)
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        cleaned = strip_homonym_suffix(value)
+        if not cleaned:
+            raise ValueError("학생 이름을 확인하세요.")
+        return cleaned
+
+    @field_validator("student_uid")
+    @classmethod
+    def normalize_uid(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_optional_email(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, str) and not value.strip():
+            return None
+        if not isinstance(value, str) or not validate_email_format(value.strip()):
+            raise ValueError("이메일 형식을 확인하세요.")
+        return value.strip().lower()
+
+    @field_validator("id", mode="before")
+    @classmethod
+    def normalize_optional_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value.strip() if isinstance(value, str) else value
+
+
+class CreatedStudent(StrictBaseModel):
+    user_uuid: str
+    student_id: int
+    student_uid: str
+    id: str
+    email: str
+    name: str
+    target_year: int
+    grade: int
+    class_no: int
+    number: int
+    must_change_password: bool
+    initial_password: str | None = None
+    created_at: str
+
+
+class TeacherCreate(StrictBaseModel):
+    name: str = Field(min_length=1, max_length=20)
+    email: str = Field(max_length=255)
+    id: str | None = Field(default=None, min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$")
+    position: TeacherPosition | None = None
+    grade: Annotated[int, Field(ge=1, le=3)] | None = None
+    class_no: Annotated[int, Field(ge=1, le=127)] | None = None
+    year: Year | None = None
+    initial_password: str | None = Field(default=None, min_length=8, max_length=72)
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        cleaned = strip_homonym_suffix(value)
+        if not cleaned:
+            raise ValueError("교사 이름을 확인하세요.")
+        return cleaned
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        if not validate_email_format(value.strip()):
+            raise ValueError("이메일 형식을 확인하세요.")
+        return value.strip().lower()
+
+    @field_validator("id", mode="before")
+    @classmethod
+    def normalize_optional_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def validate_assignment(self) -> "TeacherCreate":
+        if self.position is None or self.position == "일반교사":
+            if self.grade is not None or self.class_no is not None:
+                raise ValueError("일반교사 또는 직책 미지정 시 학년과 반을 지정할 수 없습니다.")
+        elif self.grade is None or self.class_no is None:
+            raise ValueError("정담임/부담임은 학년과 반을 모두 지정해야 합니다.")
+        return self
+
+
+class CreatedTeacher(StrictBaseModel):
+    user_uuid: str
+    teacher_id: int
+    id: str
+    email: str
+    name: str
+    position: TeacherPosition | None
+    grade: int | None
+    class_no: int | None
+    year: int | None
+    must_change_password: bool
+    initial_password: str | None = None
+    created_at: str
+
+
 class UserPage(StrictBaseModel):
     total: int
     items: list[Account]
+
+
+class IssuedCredential(StrictBaseModel):
+    email: str
+    name: str
+    initial_password: str
+    id: str | None = None
+    student_uid: str | None = None
 
 
 class Imported(StrictBaseModel):
     total_rows: int
     created_count: int
     failed_count: int
+    issued_credentials: list[IssuedCredential] = Field(default_factory=list)
 
 
 class StudentsImported(Imported):

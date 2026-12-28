@@ -2,6 +2,7 @@
 
 import json
 from io import BytesIO
+from secrets import token_hex
 from time import monotonic
 from uuid import uuid4
 
@@ -11,6 +12,14 @@ from starlette.concurrency import run_in_threadpool
 
 from core.authorization import authenticate_bearer_token, require_admin
 from core.exceptions import AppException, ErrorCode
+from core.name_utils import (
+    derive_login_id_from_email,
+    derive_student_placeholder_email,
+    derive_student_placeholder_id,
+    is_placeholder_email,
+    strip_homonym_suffix,
+)
+from core.security import generate_initial_password, hash_password_sync
 from core.security_utils import (
     DEFAULT_XLSX_PARSE_TIMEOUT_SECONDS,
     contains_excel_formula,
@@ -44,16 +53,17 @@ def parse_accounts(data, student):
             rows = sheet.iter_rows()
             raw_headers = [c.value.strip() if isinstance(c.value, str) else c.value for c in next(rows)]
             keys = [COLUMNS.get(h, h) for h in raw_headers]
-            if student and {"student_uid", "grade", "class_no", "number"} <= set(keys) and not {"id", "email"} <= set(keys):
-                raise AppException(
-                    ErrorCode.VALIDATION_ERROR,
-                    "포트폴리오 명렬 양식에는 아이디·이메일 열이 없어 진급/명렬 배정 메뉴에서 업로드해 주세요.",
-                )
+            portfolio_mode = (
+                student
+                and {"student_uid", "grade", "class_no", "number", "name"} <= set(keys)
+                and not ({"id", "email"} & set(keys))
+            )
+            effective_required = (required - {"id", "email"}) if portfolio_mode else required
             active_keys = [k for k in keys if k not in IGNORED_PORTFOLIO_PII_HEADERS]
             if (
                 len(raw_headers) != len(set(raw_headers))
                 or len(active_keys) != len(set(active_keys))
-                or not required <= set(active_keys) <= model.model_fields.keys()
+                or not effective_required <= set(active_keys) <= model.model_fields.keys()
             ):
                 raise AppException(ErrorCode.INVALID_FILE_TYPE, "명단의 열 이름을 확인하세요.")
             result = []
@@ -76,7 +86,16 @@ def parse_accounts(data, student):
                         value = int(value)
                     if k in ("id", "student_uid") and type(value) is int:
                         value = str(value)
+                    if k == "name" and isinstance(value, str):
+                        value = strip_homonym_suffix(value)
                     values[k] = value
+                if portfolio_mode:
+                    raw_uid = values.get("student_uid")
+                    if isinstance(raw_uid, str) and raw_uid.strip():
+                        values["id"] = derive_student_placeholder_id(raw_uid)
+                        values["email"] = derive_student_placeholder_email(raw_uid)
+                elif not values.get("id") and isinstance(values.get("email"), str) and values["email"].strip():
+                    values["id"] = derive_login_id_from_email(values["email"])
                 try:
                     row = model.model_validate(values)
                 except ValidationError as exc:
@@ -84,6 +103,16 @@ def parse_accounts(data, student):
                 unique = {("id", row.id.casefold()), ("email", row.email)}
                 if student:
                     unique.update({("uid", row.student_uid.casefold()), (row.grade, row.class_no, row.number)})
+                if "id" not in keys and ("id", row.id.casefold()) in seen:
+                    # Auto-derived login ID collision inside the same email-only batch: add a short random suffix.
+                    base_id = row.id[:45]
+                    candidate = base_id
+                    while ("id", candidate.casefold()) in seen:
+                        candidate = f"{base_id}_{token_hex(2)}"
+                    row = row.model_copy(update={"id": candidate})
+                    unique = {("id", row.id.casefold()), ("email", row.email)}
+                    if student:
+                        unique.update({("uid", row.student_uid.casefold()), (row.grade, row.class_no, row.number)})
                 if seen & unique:
                     raise AppException(ErrorCode.CONFLICT, f"{index}행에 중복된 계정 또는 학급 번호가 있습니다.")
                 seen.update(unique)
@@ -212,6 +241,37 @@ async def import_accounts(actor, ip, data, year=None, sync=None, progress=None, 
         await progress(0, len(rows))
     action = "NEIS_SYNC" if sync else "ACCOUNT_IMPORT"
     created = 0
+    issued_credentials: list[dict[str, str | None]] = []
+
+    def _prepare_passwords(target_rows):
+        prepared = []
+        for row in target_rows:
+            if is_placeholder_email(row.email):
+                prepared.append((None, INVITE_ONLY_MARKER))
+            else:
+                plain = generate_initial_password(12)
+                prepared.append((plain, hash_password_sync(plain)))
+        return prepared
+
+    # Hash auto-issued initial passwords outside the DB transaction (non-blocking threadpool).
+    prepared_passwords: dict[str, tuple[str | None, str]] = {}
+    if not sync:
+        hashes = await run_in_threadpool(_prepare_passwords, rows)
+        for row, pair in zip(rows, hashes, strict=True):
+            prepared_passwords[row.email.lower()] = pair
+
+    async def _ensure_unique_id(cur, candidate: str, reserved: set[str]) -> str:
+        base = candidate[:45]
+        current_id = candidate[:50]
+        for _ in range(6):
+            if current_id.casefold() not in reserved:
+                await cur.execute("SELECT uuid FROM users WHERE id=%s LIMIT 1", (current_id,))
+                if not await cur.fetchone():
+                    reserved.add(current_id.casefold())
+                    return current_id
+            current_id = f"{base}_{token_hex(2)}"
+        raise AppException(ErrorCode.CONFLICT, "사용 가능한 로그인 아이디를 생성할 수 없습니다.")
+
     async with operation(actor, ip, action, "STUDENT" if student else "TEACHER", year, {"count": len(rows)}) as (
         conn,
         cur,
@@ -220,6 +280,7 @@ async def import_accounts(actor, ip, data, year=None, sync=None, progress=None, 
         await require_admin(actor=current)
         if current.uuid != actor.uuid:
             raise AppException(ErrorCode.FORBIDDEN)
+        reserved_ids: set[str] = set()
         if student:
             year_id = (await school_year(cur, year, write=True))["year_id"]
             await cur.execute(
@@ -229,8 +290,26 @@ async def import_accounts(actor, ip, data, year=None, sync=None, progress=None, 
             )
             await cur.fetchall()
             for row in rows:
-                pw = None if row.student_uid.casefold() in known else INVITE_ONLY_MARKER
-                created += await place_student(cur, row, year, year_id, pw, sync)
+                if sync:
+                    plain_pw = None
+                    pw_hash = None if row.student_uid.casefold() in known else INVITE_ONLY_MARKER
+                    target_row = row
+                else:
+                    plain_pw, pw_hash = prepared_passwords[row.email.lower()]
+                    unique_id = await _ensure_unique_id(cur, row.id, reserved_ids)
+                    target_row = row if unique_id == row.id else row.model_copy(update={"id": unique_id})
+                was_created = await place_student(cur, target_row, year, year_id, pw_hash, sync)
+                created += was_created
+                if was_created and plain_pw is not None:
+                    issued_credentials.append(
+                        {
+                            "email": target_row.email,
+                            "name": target_row.name,
+                            "initial_password": plain_pw,
+                            "id": target_row.id,
+                            "student_uid": target_row.student_uid,
+                        }
+                    )
             await cur.execute(
                 """SELECT grade,class,number FROM student_academic_records WHERE year_id=%s
                 AND record_status IN ('ACTIVE','TRANSFERRED_IN','RETAINED') GROUP BY grade,class,number HAVING COUNT(*)>1""",
@@ -240,20 +319,41 @@ async def import_accounts(actor, ip, data, year=None, sync=None, progress=None, 
             if any((r.grade, r.class_no, r.number) in conflicts for r in rows):
                 raise AppException(ErrorCode.CONFLICT, "이미 배정된 학급 번호입니다.")
         else:
-            teachers = [(str(uuid4()), row) for row in rows]
+            teachers = []
+            for row in rows:
+                plain_pw, pw_hash = prepared_passwords[row.email.lower()]
+                unique_id = await _ensure_unique_id(cur, row.id, reserved_ids)
+                target_row = row if unique_id == row.id else row.model_copy(update={"id": unique_id})
+                teachers.append((str(uuid4()), target_row, plain_pw, pw_hash))
             await cur.executemany(
                 """INSERT INTO users(uuid,id,email,password,role,must_change_password)
                 VALUES(%s,%s,%s,%s,1,TRUE)""",
-                [(uid, row.id, row.email, INVITE_ONLY_MARKER) for uid, row in teachers],
+                [(uid, row.id, row.email, pw_hash) for uid, row, _, pw_hash in teachers],
             )
             await cur.executemany(
                 "INSERT INTO teachers(uuid,name,email) VALUES(%s,%s,%s)",
-                [(uid, row.name, row.email) for uid, row in teachers],
+                [(uid, row.name, row.email) for uid, row, _, _ in teachers],
             )
             created = len(teachers)
+            for _, row, plain_pw, _ in teachers:
+                if plain_pw is not None:
+                    issued_credentials.append(
+                        {
+                            "email": row.email,
+                            "name": row.name,
+                            "initial_password": plain_pw,
+                            "id": row.id,
+                            "student_uid": None,
+                        }
+                    )
     if sync:
         return {"synced_count": len(rows), "updated_students": len(rows) - created, "new_students": created}
-    result = {"total_rows": len(rows), "created_count": created, "failed_count": 0}
+    result = {
+        "total_rows": len(rows),
+        "created_count": created,
+        "failed_count": 0,
+        "issued_credentials": issued_credentials,
+    }
     if student:
         result["academic_records_created"] = created
     return result

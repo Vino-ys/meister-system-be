@@ -42,6 +42,7 @@ async def list_records(
     source: RecordSource | None = None,
     year: Annotated[int | None, Query(ge=1900, le=9998)] = None,
     semester: Annotated[int | None, Query(ge=1, le=2)] = None,
+    scope: Annotated[Literal["mine", "all"], Query()] = "mine",
     page: Annotated[int, Query(ge=1, le=10000)] = 1,
     size: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> SrFormat[RecordList]:
@@ -54,6 +55,7 @@ async def list_records(
         source=source,
         year=year,
         semester=semester,
+        scope=scope,
         request=request,
     )
     return SrFormat[RecordList].ok(data=data, metadata=build_page_metadata(page, size, data.total))

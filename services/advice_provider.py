@@ -16,6 +16,10 @@ DAILY_CALLS = 1000
 USER_DAILY_CALLS = 30
 FAILURES_PER_MINUTE = 5
 COOLDOWN_SECONDS = 60
+DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
+MAX_COMPLETION_TOKENS = 1024
+MAX_RESPONSE_CHARS = 4000
+UNSAFE_MARKDOWN_RE = re.compile(r"<\s*/?\s*[a-zA-Z!]|@|https?:|\]\(", re.IGNORECASE)
 
 TOPICS = (
     "봉사",
@@ -53,28 +57,33 @@ async def reserve_call(redis, provider, uid):
 async def generate(task, metrics, *, redis, uid):
     cfg = get_settings()
     provider = cfg.AI_PROVIDER
-    if provider not in ("gemini", "openai") or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", cfg.AI_MODEL):
+    model = (cfg.AI_MODEL or "").strip() or (DEFAULT_OPENAI_MODEL if provider == "openai" else "")
+    if provider not in ("gemini", "openai") or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", model):
         return None
     prompt = (
-        "학교 인증제 상담을 돕습니다. 아래 주제와 비식별 수치에 근거해 다음 행동을 한국어 두 문장으로 제안하세요. "
-        "개인, 점수, 승인 여부, 링크 및 제도 요건을 추측하지 마세요. "
+        "학교 인증제 상담·분석을 돕는 AI입니다. 아래 주제와 비식별 수치에 근거해 핵심 요약과 실행 제안을 "
+        "간결한 한국어 Markdown(소제목·글머리 기호 활용)으로 작성하세요. "
+        "개인, 점수, 승인 여부, 링크, HTML 태그 및 제도 요건을 추측하거나 포함하지 마세요. "
         + task
         + " "
         + json.dumps(metrics, ensure_ascii=False)
     )
     if provider == "gemini" and cfg.GEMINI_API_KEY:
         host = "generativelanguage.googleapis.com"
-        url = f"https://{host}/v1beta/models/{cfg.AI_MODEL}:generateContent"
+        url = f"https://{host}/v1beta/models/{model}:generateContent"
         headers = {"x-goog-api-key": cfg.GEMINI_API_KEY}
-        payload = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"maxOutputTokens": 512}}
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"maxOutputTokens": MAX_COMPLETION_TOKENS},
+        }
     elif provider == "openai" and cfg.OPENAI_API_KEY:
         host = "api.openai.com"
         url = f"https://{host}/v1/chat/completions"
         headers = {"Authorization": f"Bearer {cfg.OPENAI_API_KEY}"}
         payload = {
-            "model": cfg.AI_MODEL,
+            "model": model,
             "messages": [{"role": "user", "content": prompt}],
-            "max_completion_tokens": 512,
+            "max_completion_tokens": MAX_COMPLETION_TOKENS,
         }
     else:
         return None
@@ -95,8 +104,8 @@ async def generate(task, metrics, *, redis, uid):
             if (
                 not isinstance(text, str)
                 or not text.strip()
-                or len(text) > 1500
-                or re.search(r"[<>@]|https?:|\]\(", text, re.IGNORECASE)
+                or len(text) > MAX_RESPONSE_CHARS
+                or UNSAFE_MARKDOWN_RE.search(text)
             ):
                 raise ValueError("Invalid model response")
             return "LLM_" + provider.upper(), text.strip()

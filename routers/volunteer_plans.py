@@ -1,6 +1,6 @@
 """Part C 봉사 사전 계획서 HTTP/RBAC 계층."""
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Form, Path, Query, Request
 
@@ -73,12 +73,13 @@ async def list_plans(
     student_id: Annotated[int | None, Query(ge=1, le=2147483647)] = None,
     status: Annotated[PlanStatus | None, Query()] = None,
     year: Annotated[int | None, Query(ge=1900, le=9998)] = None,
+    scope: Annotated[Literal["mine", "all"], Query()] = "mine",
     page: Annotated[int, Query(ge=1, le=10000)] = 1,
     size: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> SrFormat[PlanList]:
     paging = PaginationParams(page=page, size=size)
     data = await service.list_plans(
-        conn, actor, paging, student_id=student_id, status=status, year=year, request=request
+        conn, actor, paging, student_id=student_id, status=status, year=year, scope=scope, request=request
     )
     return SrFormat[PlanList].ok(data=data, metadata=build_page_metadata(page, size, data.total))
 

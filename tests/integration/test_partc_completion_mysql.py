@@ -269,7 +269,6 @@ async def test_point_catalog_sign_grant_owner_and_admin_transfer(env):
         "reason": "규정 위반",
         "occurred_at": "2035-03-05",
     }
-    assert (await c.post("/api/v2/points", headers=h(4), json=body)).status_code == 403
     assert (await c.post("/api/v2/points", headers=h(3), json={**body, "points": -99})).status_code == 400
     r = await c.post("/api/v2/points", headers=h(3), json=body)
     assert r.status_code == 201, r.text
@@ -314,7 +313,7 @@ async def test_point_catalog_sign_grant_owner_and_admin_transfer(env):
     r = await c.get("/api/v2/points/notifications/threshold?level=10", headers=h(2))
     assert r.status_code == 200, r.text
     assert r.json()["data"][0]["student_id"] == a[0].student_id and r.json()["data"][0]["homeroom_notified"]
-    assert (await c.get("/api/v2/points/notifications/threshold", headers=h(4))).status_code == 403
+    assert (await c.get("/api/v2/points/notifications/threshold", headers=h(4))).status_code == 200
     assert (await c.get("/api/v2/points/notifications/threshold", headers=h(5))).status_code == 403
     delegated = await c.get("/api/v2/notifications", headers=h(5))
     assert delegated.status_code == 200, delegated.text
@@ -351,6 +350,11 @@ async def test_point_catalog_sign_grant_owner_and_admin_transfer(env):
         await cur.execute("UPDATE teachers SET is_deleted=TRUE WHERE teachers_id=%s", (a[3].teachers_id,))
     r = await c.delete(f"/api/v2/points/{pid}", headers=h(4))
     assert r.status_code == 200, r.text
+    admin_point = await c.post("/api/v2/points", headers=h(4), json=body)
+    assert admin_point.status_code == 201, admin_point.text
+    assert (
+        await c.delete(f"/api/v2/points/{admin_point.json()['data']['point_id']}", headers=h(4))
+    ).status_code == 200
     r = await c.delete("/api/v2/merit/rules/" + str(rule["id"]), headers=h(4))
     assert r.status_code == 200 and not r.json()["data"]["is_active"], r.text
 

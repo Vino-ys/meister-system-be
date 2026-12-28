@@ -5,6 +5,37 @@ from pydantic import Field, field_serializer, model_validator
 from schemas.common import StrictBaseModel
 
 
+class AreaCreate(StrictBaseModel):
+    name: str = Field(min_length=1, max_length=60, pattern=r"\S")
+    grade: int = Field(default=0, ge=0, le=3)
+    max_score: Decimal = Field(gt=0, le=999.99, max_digits=5, decimal_places=2)
+    weight: Decimal | None = Field(default=None, ge=0, le=100, decimal_places=2)
+    ratio: Decimal | None = Field(default=None, ge=0, le=100, decimal_places=2)
+    display_order: int | None = Field(default=None, ge=0, le=99)
+    description: str | None = Field(default=None, max_length=5000)
+
+    @model_validator(mode="after")
+    def validate_weight_alias(self):
+        if self.weight is not None and self.ratio is not None and self.weight != self.ratio:
+            raise ValueError("weight와 ratio가 함께 있으면 같은 백분율이어야 합니다.")
+        if self.weight is None and self.ratio is None:
+            self.weight = Decimal(0)
+            self.ratio = Decimal(0)
+        elif self.weight is None:
+            self.weight = self.ratio
+        else:
+            self.ratio = self.weight
+        self.name = self.name.strip()
+        return self
+
+
+class AreaDeleteView(StrictBaseModel):
+    area_id: int
+    year: int
+    name: str
+    deleted: bool = True
+
+
 class AreaUpdate(StrictBaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=60, pattern=r"\S")
     weight: Decimal | None = Field(default=None, ge=0, le=100, decimal_places=2)

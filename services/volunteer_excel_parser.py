@@ -47,7 +47,12 @@ _RANGE_DATE_RE = re.compile(
 _ORG_PREFIX_RE = re.compile(r"^\((학교|개인)\)\s*(.*)$")
 _FOOTER_PAGE_RE = re.compile(r"^\d+\s*/\s*\d+(\s+.*)?$")
 _CEDILLA_COMMA_RE = re.compile(r"\s*\u00b8\s*")
+_HOMONYM_SUFFIX_RE = re.compile(r"\s*\(\d+\)$")
 _WHITESPACE_RE = re.compile(r"\s+")
+
+
+def _strip_homonym_suffix(name: str) -> str:
+    return _HOMONYM_SUFFIX_RE.sub("", name.strip()).strip()
 
 
 def _norm_label(value) -> str:
@@ -240,7 +245,7 @@ def _parse_neis_volunteer_sheet(rows: list[tuple]):
                 number = _parse_exact_int(num_val)
                 if _is_blank(name_val):
                     raise ValueError("missing name")
-                name = sanitize_excel_cell(str(name_val).strip())
+                name = _strip_homonym_suffix(sanitize_excel_cell(str(name_val).strip()))
                 grade = _parse_exact_int(grade_val) if not _is_blank(grade_val) else sheet_grade
                 current = (number, name, grade)
             except (ValueError, TypeError):
