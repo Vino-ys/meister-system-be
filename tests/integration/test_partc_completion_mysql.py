@@ -195,7 +195,7 @@ async def test_criteria_stats_and_scope_http(env):
     assert r.status_code == 200, r.text
     settings = {
         "year": 2035,
-        "total_target_hours": 85,
+        "total_target_hours": 1.5,
         "weekday_max_hours": 1,
         "weekday_reason_max_hours": 8,
         "holiday_max_hours": 8,
@@ -231,6 +231,19 @@ async def test_criteria_stats_and_scope_http(env):
     assert r.status_code == 200, r.text
     assert Decimal(str(r.json()["data"]["cumulative_hours"])) == 1
     assert Decimal(str(r.json()["data"]["disciplinary_hours"])) == 8
+    stats = r.json()["data"]
+    assert Decimal(str(stats["goal_hours"])) == Decimal("1.5")
+    assert not stats["is_satisfied"] and Decimal(str(stats["hours_needed"])) == Decimal("0.5")
+    # 같은 학생이라도 별도 학년도의 기본 목표에 현재 설정이 섞이지 않아야 합니다.
+    async with database() as conn, conn.cursor() as cur:
+        await cur.execute(
+            "INSERT INTO academic_years(year,status,is_activated) VALUES(2034,'CLOSED',FALSE) "
+            "ON DUPLICATE KEY UPDATE year_id=LAST_INSERT_ID(year_id)"
+        )
+        await cur.execute("DELETE FROM volunteer_criteria WHERE year_id=%s", (cur.lastrowid,))
+    previous = await c.get(base + "/criteria?year=2034", headers=h(4))
+    assert previous.status_code == 200, previous.text
+    assert Decimal(str(previous.json()["data"]["graduation_goal_hours"])) == Decimal(85)
     assert (await c.get(base + f"/stats/students/{a[1].student_id}", headers=h(2))).status_code == 403
     assert (await c.get(base + "/stats/summary", headers=h(3))).status_code == 403
     assert (await c.get(base + "/stats/summary?class_no=2", headers=h(2))).status_code == 403
@@ -247,6 +260,13 @@ async def test_criteria_stats_and_scope_http(env):
     assert r.status_code == 200 and r.json()["data"]["total"] == 1 and not r.json()["data"]["items"], r.text
     r = await c.get(base + f"/stats/students/{a[0].student_id}", headers=h(2))
     assert r.status_code == 200, r.text
+    changed = await c.put(base + "/criteria", headers=h(4), json={**settings, "total_target_hours": 1})
+    assert changed.status_code == 200, changed.text
+    fulfilled = (await c.get(base + "/stats/me", headers=h(0))).json()["data"]
+    assert fulfilled["is_satisfied"] and Decimal(str(fulfilled["hours_needed"])) == 0
+    assert Decimal(str(fulfilled["achievement_percentage"])) == 100
+    filtered = await c.get(base + "/stats/summary?unmet_only=true", headers=h(2))
+    assert filtered.status_code == 200 and filtered.json()["data"]["total"] == 0, filtered.text
 
 
 async def test_point_catalog_sign_grant_owner_and_admin_transfer(env):
