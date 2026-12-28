@@ -98,12 +98,11 @@ class PointsCursor(AwardCursor):
         elif "INSERT INTO MERIT_ALERT_THRESHOLDS" in norm:
             self.rowcount = 0
         elif "FROM MERIT_ALERT_THRESHOLDS" in norm:
-            yid, net = params
-            rows = []
-            for th_id, pts in ((1, Decimal(10)), (2, Decimal(20))):
-                if pts <= net:
-                    rows.append({"threshold_id": th_id, "threshold_points": pts})
-            self._results = rows
+            (yid,) = params
+            self._results = [
+                {"threshold_id": th_id, "threshold_points": points, "is_active": True}
+                for th_id, points in ((1, Decimal(10)), (2, Decimal(20)))
+            ]
         elif "SELECT DISTINCT U.UUID FROM TEACHERS T" in norm:
             yid, sid = params
             recs = [
