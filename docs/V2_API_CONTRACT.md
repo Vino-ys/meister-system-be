@@ -627,12 +627,12 @@ Bug 9(초대 가입 시 학적 생성 누락으로 인한 404 결함)을 원천 
   1. **초대 코드 모드 (`invitation_code` 포함)**: 기존 V2 로직 100% 유지 (`admin` 역할 초대 시 `admin_registration_code` 2차 검증 포함).
   2. **단독 관리자 코드 모드 (`admin_registration_code`만 포함)**: `ADMIN_ALLOWED_IPS` 및 상수시간 비교 검증(`403` + 감사로그), 중복 `id`/`email` 거부(`409`), 일회용 `register_token` 소비 후 `users (role=2, must_change_password=FALSE)` + `user_policy_consents` + 감사로그 생성.
   3. **DB 명단 매칭 모드 (코드 없음)**:
-     - 학생(`student_number` 4자리 `GCCN` 또는 `grade`+`class_no`+`number` 또는 `roster_role="student"`): 활성 학년도 `students JOIN student_academic_records` 행을 `FOR UPDATE` 잠금하여 `email`, `name`, 학년/반/번호 대조.
+     - 학생(`student_number` 4자리 `GCCN` 또는 `grade`+`class_no`+`number` 또는 `roster_role="student"`): 활성 학년도 `students JOIN student_academic_records` 행을 `FOR UPDATE` 잠금하여 `email`(또는 `@pending.local` 플레이스홀더 이메일), `name`(끝 동명이인 접미사 `(1)` 정규화 제거), 학년/반/번호 대조.
      - 교원(`roster_role="teacher"` 또는 학생 필드 없음): `teachers` 행을 `FOR UPDATE` 잠금하여 `email`, `name` 대조.
      - `uuid IS NULL`: 중복 `id`/`email` 검증 후 `users (role=0|1, must_change_password=FALSE)` 생성 및 `students`/`teachers.uuid` 원자적 갱신(`rowcount == 1`).
-     - `uuid IS NOT NULL` && `password == '!UNSET_INVITE_ONLY!'` (`INVITE_ONLY_MARKER`): `id` 중복 검증 후 `users`의 `id`, `password`, `must_change_password=FALSE`, `password_changed_at=NOW()`를 원자적으로 활성화(`rowcount == 1`, `user_policy_consents` `ON DUPLICATE KEY UPDATE`).
+     - `uuid IS NOT NULL` && `password == '!UNSET_INVITE_ONLY!'` (`INVITE_ONLY_MARKER`): `id`(미입력 시 기존 non-placeholder 유지 또는 이메일 기반 자동 생성) 중복 검증 후 `users`의 `id`, `email`(플레이스홀더인 경우), `password`, `must_change_password=FALSE`, `password_changed_at=NOW()`를 원자적으로 활성화(`rowcount == 1`, `students.email` 동기화, `user_policy_consents` `ON DUPLICATE KEY UPDATE`).
      - 미일치 시 `404 NOT_FOUND`, 기가입/비활성 계정은 `409 CONFLICT`.
-- **Request Body Optional Fields (A안)**: `invitation_code`, `admin_registration_code`, `student_number` (`^[1-3][0-9]{3}$`), `grade` (`1..3`), `class_no` (`1..99`), `number` (`1..99`), `roster_role` (`"student" | "teacher"`).
+- **Request Body Optional Fields (A안 · 이메일 우선 가입)**: `id`(선택 · 미입력 시 이메일 로컬파트 기반 자동 생성), `invitation_code`, `admin_registration_code`, `student_number` (`^[1-3][0-9]{3}$`), `grade` (`1..3`), `class_no` (`1..99`), `number` (`1..99`), `roster_role` (`"student" | "teacher"`).
 - **Request Body Example (초대 코드 모드)**:
   ```json
   {
