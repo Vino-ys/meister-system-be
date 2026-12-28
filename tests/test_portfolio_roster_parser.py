@@ -152,12 +152,16 @@ def test_parse_roster_rejects_duplicate_uid_seat_and_unknown_or_duplicate_header
         parse_roster(_make_xlsx(["학생개인번호", "학과", "학년", "반"], ["202600001", "공통과정", 1, 1]))
 
 
-def test_parse_accounts_guides_portfolio_without_id_or_email():
-    data = _make_xlsx(PORTFOLIO_HEADERS, _portfolio_row())
-    with pytest.raises(AppException) as err:
-        parse_accounts(data, student=True)
-    assert err.value.error_code == ErrorCode.VALIDATION_ERROR
-    assert "진급/명렬 배정" in err.value.message
+def test_parse_accounts_supports_15_column_portfolio_without_id_or_email():
+    data = _make_xlsx(PORTFOLIO_HEADERS, _portfolio_row(uid="202600001", name="구민준(1)"))
+    parsed = parse_accounts(data, student=True)
+    assert len(parsed) == 1
+    row = parsed[0]
+    assert row.student_uid == "202600001"
+    assert row.name == "구민준"
+    assert row.id == "pre_202600001"
+    assert row.email == "pending-202600001@pending.local"
+    assert (row.grade, row.class_no, row.number) == (1, 1, 1)
 
 
 def test_parse_accounts_accepts_portfolio_with_id_and_email_and_ignores_extra_pii():

@@ -1,14 +1,24 @@
 import json
 from datetime import UTC, date, datetime, timedelta
 from secrets import token_hex
+from uuid import uuid4
 
 from core.audit import AuditAction, record_audit_log
 from core.authorization import normalize_role, role_to_code
 from core.email import mask_email
 from core.exceptions import AppException, ErrorCode
+from core.name_utils import (
+    derive_login_id_from_email,
+    derive_student_placeholder_email,
+    derive_student_placeholder_id,
+    is_placeholder_email,
+    strip_homonym_suffix,
+)
+from core.security import ensure_password_complexity, generate_initial_password, hash_password
 from core.security_utils import mask_login_id, mask_name
 from schemas.common import KST, now_kst_iso
-from services.operations import operation
+from services.account_imports import INVITE_ONLY_MARKER
+from services.operations import operation, school_year
 from services.partd_dates import kst_today
 from services.partd_sessions import revoke_committed_sessions
 
@@ -48,7 +58,7 @@ async def graduates(cur, year, search, page):
     )
     rows = await cur.fetchall()
     for row in rows:
-        row["name"] = mask_name(row["name"])
+        row["name"] = mask_name(strip_homonym_suffix(row["name"]))
         if row["final_score"] is not None:
             row["final_score"] = float(row["final_score"])
         else:
@@ -144,7 +154,7 @@ async def users(cur, role, deleted, search, page):
             position = None
             delegated = []
         row.update(
-            name=mask_name(row["name"]),
+            name=mask_name(strip_homonym_suffix(row["name"])),
             id=mask_login_id(row["id"]),
             email=mask_email(row["email"]) if row["email"] else None,
             role=normalized_role,
@@ -365,6 +375,172 @@ async def invitations(cur, role, page):
             created_at=as_kst(row["created_at"]),
         )
     return total, rows
+
+
+async def _unique_login_id(cur, base_id: str) -> str:
+    candidate = base_id[:50]
+    for _ in range(6):
+        await cur.execute("SELECT uuid FROM users WHERE id=%s LIMIT 1", (candidate,))
+        if not await cur.fetchone():
+            return candidate
+        suffix = f"_{token_hex(2)}"
+        candidate = f"{base_id[: 50 - len(suffix)]}{suffix}"
+    raise AppException(ErrorCode.CONFLICT, "사용 가능한 로그인 아이디를 생성할 수 없습니다.")
+
+
+async def create_student(actor, ip, body):
+    clean_name = strip_homonym_suffix(body.name)
+    admission_year = body.admission_year or (body.target_year - body.grade + 1)
+    if admission_year > body.target_year:
+        raise AppException(ErrorCode.VALIDATION_ERROR, "입학년도는 대상 학년도보다 클 수 없습니다.")
+    email = body.email or derive_student_placeholder_email(body.student_uid)
+    base_id = body.id or (derive_login_id_from_email(body.email) if body.email else derive_student_placeholder_id(body.student_uid))
+    issued_initial_password: str | None = None
+    if body.initial_password is not None:
+        ensure_password_complexity(body.initial_password, username=base_id, email=email)
+        pw_hash = await hash_password(body.initial_password)
+    elif not is_placeholder_email(email):
+        issued_initial_password = generate_initial_password(12)
+        pw_hash = await hash_password(issued_initial_password)
+    else:
+        pw_hash = INVITE_ONLY_MARKER
+    user_uuid = str(uuid4())
+    details = {"target_year": body.target_year, "grade": body.grade, "class_no": body.class_no, "number": body.number}
+    async with operation(actor, ip, "CREATE_STUDENT_ACCOUNT", "STUDENT", body.student_uid, details) as (_, cur):
+        year_row = await school_year(cur, body.target_year, write=True)
+        year_id = year_row["year_id"]
+        await cur.execute("SELECT student_id FROM students WHERE student_uid=%s LIMIT 1 FOR UPDATE", (body.student_uid,))
+        if await cur.fetchone():
+            raise AppException(ErrorCode.CONFLICT, "이미 등록된 학생고유번호입니다.")
+        await cur.execute(
+            """SELECT student_id FROM student_academic_records
+            WHERE year_id=%s AND grade=%s AND `class`=%s AND number=%s
+              AND record_status IN ('ACTIVE','TRANSFERRED_IN','RETAINED') LIMIT 1 FOR UPDATE""",
+            (year_id, body.grade, body.class_no, body.number),
+        )
+        if await cur.fetchone():
+            raise AppException(ErrorCode.CONFLICT, "이미 배정된 학급 번호입니다.")
+        if body.id is not None:
+            await cur.execute("SELECT uuid FROM users WHERE id=%s LIMIT 1", (body.id,))
+            if await cur.fetchone():
+                raise AppException(ErrorCode.DUPLICATE_LOGIN_ID, "이미 사용 중인 로그인 아이디입니다.")
+            login_id = body.id
+        else:
+            login_id = await _unique_login_id(cur, base_id)
+        await cur.execute("SELECT uuid FROM users WHERE LOWER(email)=%s LIMIT 1", (email.lower(),))
+        if await cur.fetchone():
+            raise AppException(ErrorCode.DUPLICATE_LOGIN_ID, "이미 사용 중인 이메일 주소입니다.")
+        await cur.execute("SELECT student_id FROM students WHERE LOWER(email)=%s LIMIT 1", (email.lower(),))
+        if await cur.fetchone():
+            raise AppException(ErrorCode.DUPLICATE_LOGIN_ID, "이미 등록된 학생 이메일 주소입니다.")
+        await cur.execute(
+            """INSERT INTO users(uuid,id,email,password,role,must_change_password)
+            VALUES(%s,%s,%s,%s,0,TRUE)""",
+            (user_uuid, login_id, email, pw_hash),
+        )
+        await cur.execute(
+            """INSERT INTO students(uuid,student_uid,admission_year,name,email)
+            VALUES(%s,%s,%s,%s,%s)""",
+            (user_uuid, body.student_uid, admission_year, clean_name, email),
+        )
+        student_id = cur.lastrowid
+        await cur.execute(
+            """INSERT INTO student_academic_records(student_id,year_id,department,grade,`class`,number)
+            VALUES(%s,%s,%s,%s,%s,%s)""",
+            (student_id, year_id, body.department, body.grade, body.class_no, body.number),
+        )
+    return {
+        "user_uuid": user_uuid,
+        "student_id": student_id,
+        "student_uid": body.student_uid,
+        "id": login_id,
+        "email": email,
+        "name": clean_name,
+        "target_year": body.target_year,
+        "grade": body.grade,
+        "class_no": body.class_no,
+        "number": body.number,
+        "must_change_password": True,
+        "initial_password": issued_initial_password,
+        "created_at": now_kst_iso(),
+    }
+
+
+async def create_teacher(actor, ip, body):
+    clean_name = strip_homonym_suffix(body.name)
+    base_id = body.id or derive_login_id_from_email(body.email)
+    issued_initial_password: str | None = None
+    if body.initial_password is not None:
+        ensure_password_complexity(body.initial_password, username=base_id, email=body.email)
+        pw_hash = await hash_password(body.initial_password)
+    else:
+        issued_initial_password = generate_initial_password(12)
+        pw_hash = await hash_password(issued_initial_password)
+    user_uuid = str(uuid4())
+    details = {"position": body.position, "grade": body.grade, "class_no": body.class_no, "year": body.year}
+    async with operation(actor, ip, "CREATE_TEACHER_ACCOUNT", "TEACHER", body.email, details) as (_, cur):
+        target_year_row = None
+        if body.position is not None:
+            if body.year is None:
+                await cur.execute("SELECT year_id,year,status FROM academic_years WHERE status='ACTIVE' FOR UPDATE")
+            else:
+                await cur.execute("SELECT year_id,year,status FROM academic_years WHERE year=%s FOR UPDATE", (body.year,))
+            target_year_row = await cur.fetchone()
+            if not target_year_row:
+                raise AppException(ErrorCode.NOT_FOUND, "학년도를 찾을 수 없습니다.")
+            if target_year_row["status"] == "CLOSED":
+                raise AppException(ErrorCode.INACTIVE_YEAR, "마감된 학년도에는 교사 직책을 배정할 수 없습니다.")
+        if body.id is not None:
+            await cur.execute("SELECT uuid FROM users WHERE id=%s LIMIT 1", (body.id,))
+            if await cur.fetchone():
+                raise AppException(ErrorCode.DUPLICATE_LOGIN_ID, "이미 사용 중인 로그인 아이디입니다.")
+            login_id = body.id
+        else:
+            login_id = await _unique_login_id(cur, base_id)
+        await cur.execute("SELECT uuid FROM users WHERE LOWER(email)=%s LIMIT 1", (body.email.lower(),))
+        if await cur.fetchone():
+            raise AppException(ErrorCode.DUPLICATE_LOGIN_ID, "이미 사용 중인 이메일 주소입니다.")
+        await cur.execute("SELECT teachers_id FROM teachers WHERE LOWER(email)=%s LIMIT 1", (body.email.lower(),))
+        if await cur.fetchone():
+            raise AppException(ErrorCode.DUPLICATE_LOGIN_ID, "이미 등록된 교사 이메일 주소입니다.")
+        await cur.execute(
+            """INSERT INTO users(uuid,id,email,password,role,must_change_password)
+            VALUES(%s,%s,%s,%s,1,TRUE)""",
+            (user_uuid, login_id, body.email, pw_hash),
+        )
+        await cur.execute(
+            """INSERT INTO teachers(uuid,name,email,position,grade,`class`)
+            VALUES(%s,%s,%s,%s,%s,%s)""",
+            (user_uuid, clean_name, body.email, body.position or "일반교사", body.grade, body.class_no),
+        )
+        teacher_id = cur.lastrowid
+        if body.position is not None and target_year_row is not None:
+            year_id = target_year_row["year_id"]
+            if body.position in ("정담임", "부담임"):
+                await cur.execute(
+                    """UPDATE teacher_yearly_assignments SET is_active=FALSE
+                    WHERE year_id=%s AND grade=%s AND `class`=%s AND position=%s AND is_active=TRUE""",
+                    (year_id, body.grade, body.class_no, body.position),
+                )
+            await cur.execute(
+                """INSERT INTO teacher_yearly_assignments(teacher_id,year_id,position,grade,`class`,is_active)
+                VALUES(%s,%s,%s,%s,%s,TRUE)""",
+                (teacher_id, year_id, body.position, body.grade, body.class_no),
+            )
+    return {
+        "user_uuid": user_uuid,
+        "teacher_id": teacher_id,
+        "id": login_id,
+        "email": body.email,
+        "name": clean_name,
+        "position": body.position,
+        "grade": body.grade,
+        "class_no": body.class_no,
+        "year": target_year_row["year"] if target_year_row else None,
+        "must_change_password": True,
+        "initial_password": issued_initial_password,
+        "created_at": now_kst_iso(),
+    }
 
 
 async def revoke(cur, code):

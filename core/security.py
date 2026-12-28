@@ -139,6 +139,26 @@ def ensure_password_complexity(
         raise AppException(ErrorCode.INVALID_PASSWORD_FORMAT)
 
 
+def generate_initial_password(length: int = 12) -> str:
+    """CSPRNG 기반 초기 비밀번호 생성 (대문자/소문자/숫자/특수문자 각 1자 이상, 혼동 문자 제외)."""
+    target_len = max(12, length)
+    upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+    lower = "abcdefghijkmnpqrstuvwxyz"
+    digits = "23456789"
+    special = "!@#$%^&*_-+="
+    alphabet = upper + lower + digits + special
+    rng = secrets.SystemRandom()
+    chars = [
+        secrets.choice(upper),
+        secrets.choice(lower),
+        secrets.choice(digits),
+        secrets.choice(special),
+        *(secrets.choice(alphabet) for _ in range(target_len - 4)),
+    ]
+    rng.shuffle(chars)
+    return "".join(chars)
+
+
 def hash_password_sync(password: str) -> str:
     """비밀번호를 bcrypt(rounds=12)로 해싱합니다 (72바이트 초과 차단)."""
     pw_bytes = password.encode("utf-8")

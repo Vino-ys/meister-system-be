@@ -133,7 +133,7 @@ async def freeze_promotion_source(cur, src_year_id, tgt_year_id, actor_uuid):
         """INSERT INTO promotion_batch_items
            (batch_id,student_id,student_uid,student_name,prev_grade,prev_class,prev_number,
             next_department,change_type,needs_review)
-           SELECT %s,s.student_id,s.student_uid,s.name,r.grade,r.`class`,r.number,
+           SELECT %s,s.student_id,s.student_uid,REGEXP_REPLACE(s.name, '[[:space:]]*\\([0-9]+\\)$', ''),r.grade,r.`class`,r.number,
                   r.department,'UNMATCHED',TRUE
            FROM student_academic_records r JOIN students s ON s.student_id=r.student_id LEFT JOIN users su ON su.uuid=s.uuid
            WHERE r.year_id=%s AND COALESCE(s.is_deleted,FALSE)=FALSE AND COALESCE(su.is_deleted,FALSE)=FALSE

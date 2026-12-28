@@ -96,15 +96,16 @@ async def student_chat(
         await advice.eligible_student(cur, sid, year["year_id"])
         status = await load_annual_status(conn, sid, year["year"])
         totals = await advice.volunteer_totals(cur, year["year_id"], sid)
+        goal_hours = await advice.volunteer_goal(cur, year["year_id"])
         if not totals:
             raise AppException(ErrorCode.NOT_FOUND)
     focus = topics(body.message) or previous
     hours = totals[0]["hours"]
     data = await advise(
-        {"reply": advice.student_reply(status, hours, focus)},
+        {"reply": advice.student_reply(status, hours, focus, goal_hours=goal_hours)},
         "reply",
         "학생 인증 상담",
-        {"주제": focus, "남은 봉사시간": max(0, 85 - hours), "미달 영역 수": len(status["unmet_areas"])},
+        {"주제": focus, "목표 봉사시간": goal_hours, "남은 봉사시간": max(0, goal_hours - hours), "미달 영역 수": len(status["unmet_areas"])},
         redis=redis,
         uid=actor.uuid,
     )
@@ -148,21 +149,30 @@ async def teacher_chat(
             raise AppException(ErrorCode.FORBIDDEN_CLASS_ACCESS)
         previous = await advice.prior_topic(cur, actor, body)
         rows = await advice.volunteer_totals(cur, year["year_id"], grade=scope["grade"], class_no=scope["class_no"])
+        goal_hours = await advice.volunteer_goal(cur, year["year_id"])
         focus = topics(body.message) or previous
+        risks = [r for r in rows if r["hours"] < goal_hours * 0.3]
         summary = ""
         if "봉사" not in focus:
             cohort = await school_stats.cohort(conn, cur, year, scope["grade"], scope["class_no"])
-            summary = advice.report(school_stats.overview(year["year"], cohort), scope["grade"]) + "\n"
-    risks = [r for r in rows if r["hours"] < 85 * 0.3]
+            summary = (
+                advice.report(
+                    school_stats.overview(year["year"], cohort),
+                    scope["grade"],
+                    goal_hours=goal_hours,
+                    at_risk_count=len(risks),
+                )
+                + "\n\n"
+            )
     reply = (
         summary
-        + f"담당 학급 {len(rows)}명 중 봉사 85시간의 30% 미만은 {len(risks)}명입니다. 미인정 기록과 다음 활동 계획을 개별 확인하세요."
+        + f"담당 학급 {len(rows)}명 중 봉사 {goal_hours:g}시간의 30% 미만은 {len(risks)}명입니다. 미인정 기록과 다음 활동 계획을 개별 확인하세요."
     )
     data = await advise(
         {"reply": reply, "at_risk_students": risks},
         "reply",
         "학급 지도 방안",
-        {"주제": focus, "인원": len(rows), "봉사 지원 대상": len(risks)},
+        {"주제": focus, "인원": len(rows), "목표 봉사시간": goal_hours, "봉사 지원 대상": len(risks)},
         redis=redis,
         uid=actor.uuid,
     )
@@ -178,18 +188,23 @@ async def summary_report(
     async with operation(actor, get_client_ip(request), "AI_REPORT", "ACADEMIC_YEAR", body.year) as (conn, cur):
         year = await school_year(cur, body.year)
         rows = await school_stats.cohort(conn, cur, year, body.grade)
+        goal_hours = await advice.volunteer_goal(cur, year["year_id"])
     info = school_stats.overview(body.year, rows)
     data = {
         "year": body.year,
         "grade": body.grade,
         "status": "COMPLETED",
-        "report_markdown": advice.report(info, body.grade),
+        "report_markdown": advice.report(info, body.grade, goal_hours=goal_hours),
     }
     await advise(
         data,
         "report_markdown",
         "학교 인증 개선 제안",
-        {k: v for k, v in info.items() if k != "area_stats"},
+        {
+            **{k: v for k, v in info.items() if k != "area_stats"},
+            "목표 봉사시간": goal_hours,
+            "영역별 달성률": info["area_stats"],
+        },
         redis=redis,
         uid=actor.uuid,
     )

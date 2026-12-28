@@ -212,10 +212,22 @@ async def volunteer_totals(cur, year_id, sid=None, grade=None, class_no=None):
     return rows
 
 
-def student_reply(status, hours, focus):
+DEFAULT_VOLUNTEER_GOAL_HOURS = 85.0
+
+
+async def volunteer_goal(cur, year_id: int) -> float:
+    await cur.execute("SELECT graduation_goal_hours FROM volunteer_criteria WHERE year_id=%s LIMIT 1", (year_id,))
+    row = await cur.fetchone()
+    if row and row.get("graduation_goal_hours") is not None:
+        return float(row["graduation_goal_hours"])
+    return DEFAULT_VOLUNTEER_GOAL_HOURS
+
+
+def student_reply(status, hours, focus, goal_hours: float = DEFAULT_VOLUNTEER_GOAL_HOURS):
     parts = []
     if not focus or "봉사" in focus or "졸업" in focus:
-        parts.append(f"누적 인정 봉사시간은 {hours:g}시간입니다. 85시간까지 {max(0, 85 - hours):g}시간 남았습니다.")
+        remaining = max(0, goal_hours - hours)
+        parts.append(f"누적 인정 봉사시간은 {hours:g}시간입니다. 목표 {goal_hours:g}시간까지 {remaining:g}시간 남았습니다.")
     if "벌점" in focus:
         parts.append(f"올해 반영된 벌점은 {status['demerit_total']}점입니다.")
     areas = [a for a in status["areas"] if any(t in a["name"] for t in focus)] or status["areas"]
@@ -225,13 +237,62 @@ def student_reply(status, hours, focus):
     return " ".join(parts) or "현재 조회할 수 있는 인증 영역이 없습니다."
 
 
-def report(info, grade):
+def report(info, grade, *, goal_hours: float = DEFAULT_VOLUNTEER_GOAL_HOURS, at_risk_count: int | None = None):
     label = f"{grade}학년" if grade else "전교"
+    total = int(info.get("total_students") or 0)
+    certified = int(info.get("certifiable_count") or 0)
+    reviewing = int(info.get("reviewing_count") or 0)
+    unmet = int(info.get("unmet_count") or 0)
+    overall_rate = round((certified / total) * 100, 1) if total else 0.0
+    sorted_areas = sorted(info.get("area_stats") or [], key=lambda r: r["pass_rate"])
+    weak_areas = [a for a in sorted_areas if a["pass_rate"] < 100][:3]
+
     lines = [
         f"# {info['year']}학년도 {label} 인증 현황",
-        f"전체 {info['total_students']}명 중 달성 {info['certifiable_count']}명, 심사 중 {info['reviewing_count']}명, 미달성 {info['unmet_count']}명입니다.",
+        "",
+        "| 전체 학생 | 인증 달성 | 심사 중 | 미달성 | 달성률 |",
+        "| ---: | ---: | ---: | ---: | ---: |",
+        f"| {total}명 | {certified}명 | {reviewing}명 | {unmet}명 | {overall_rate}% |",
+        "",
         "## 영역별 달성률",
     ]
-    for area in sorted(info["area_stats"], key=lambda r: r["pass_rate"]):
-        lines.append(f"- {area['area_name']} {area['pass_rate']}%")
+    if sorted_areas:
+        lines.extend(["| 인증 영역 | 달성률 | 상태 |", "| :--- | ---: | :--- |"])
+        for area in sorted_areas:
+            rate = area["pass_rate"]
+            state = "양호" if rate >= 80 else ("주의" if rate >= 50 else "집중 지도")
+            lines.append(f"| {area['area_name']} | {rate}% | {state} |")
+    else:
+        lines.append("- 등록된 인증 영역 통계가 없습니다.")
+
+    lines.extend(["", "## 미달 영역 Top"])
+    if weak_areas:
+        for idx, area in enumerate(weak_areas, 1):
+            lines.append(f"{idx}. **{area['area_name']}** — 달성률 {area['pass_rate']}% (보완 필요)")
+    else:
+        lines.append("- 모든 영역이 목표 달성률에 도달했습니다.")
+
+    lines.extend(["", "## 위험군 및 지도 포인트"])
+    if at_risk_count is not None:
+        risk_threshold = goal_hours * 0.3
+        lines.append(
+            f"- 봉사 위험군(목표 {goal_hours:g}시간의 30%={risk_threshold:g}시간 미만): **{at_risk_count}명**"
+        )
+    if unmet:
+        unmet_ratio = round((unmet / total) * 100, 1) if total else 0.0
+        lines.append(f"- 미달성 학생 비중: **{unmet}명 ({unmet_ratio}%)** — 개별 미달 영역 우선 점검 필요")
+    if reviewing:
+        lines.append(f"- 심사 대기 건수 포함 학생: **{reviewing}명** — 증빙 적체 해소 시 달성률 상승 가능")
+    if not unmet and not reviewing and not at_risk_count:
+        lines.append("- 현재 즉시 개입이 필요한 위험군 지표가 없습니다.")
+
+    lines.extend(["", "## 실행 제안"])
+    if weak_areas:
+        lines.append(f"- **{weak_areas[0]['area_name']}** 영역 중심의 집중 안내 및 추가 실적 기회를 우선 공지하세요.")
+    if reviewing:
+        lines.append("- 심사 중인 증빙 자료를 우선 처리해 확정 달성률 기준의 지도 대상을 좁히세요.")
+    if unmet:
+        lines.append(f"- 미달성 학생 대상으로 봉사 목표({goal_hours:g}시간) 및 미달 영역별 체크리스트 상담을 진행하세요.")
+    if not weak_areas and not reviewing and not unmet:
+        lines.append("- 현재 달성 수준을 유지하며 학년도 마감 전 최종 서류 무결성을 점검하세요.")
     return "\n".join(lines)

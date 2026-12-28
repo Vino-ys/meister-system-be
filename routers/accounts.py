@@ -86,6 +86,30 @@ async def upload(request, actor, redis, student):
     return SrFormat.ok(data=result, message="명단 일괄 등록을 완료했습니다.")
 
 
+@router.post("/users/students", status_code=201)
+async def create_student(
+    request: Request,
+    body: views.StudentCreate,
+    actor: Actor = Depends(require_manager),
+    redis: Any = Depends(get_redis),
+) -> SrFormat[views.CreatedStudent]:
+    await throttle(request, actor, redis)
+    data = await accounts.create_student(actor, get_client_ip(request), body)
+    return SrFormat.ok(data=data, status_code=201, message="학생 계정을 등록했습니다.")
+
+
+@router.post("/users/teachers", status_code=201)
+async def create_teacher(
+    request: Request,
+    body: views.TeacherCreate,
+    actor: Actor = Depends(require_manager),
+    redis: Any = Depends(get_redis),
+) -> SrFormat[views.CreatedTeacher]:
+    await throttle(request, actor, redis)
+    data = await accounts.create_teacher(actor, get_client_ip(request), body)
+    return SrFormat.ok(data=data, status_code=201, message="교사 계정을 등록했습니다.")
+
+
 @router.post("/users/batch/students", openapi_extra=upload_schema(True))
 async def students_batch(
     request: Request, actor: Actor = Depends(require_manager), redis: Any = Depends(get_redis)
